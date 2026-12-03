@@ -326,7 +326,7 @@
   <div class="calc-head" title="Arrastrá para mover"><span class="calc-title">🧮 Calculadora</span><span class="calc-bt"><button class="btn-ghost btn-small" id="calc-min-btn" onclick="calcToggleMin()" title="Minimizar">—</button><button class="btn-ghost btn-small" onclick="toggleCalc()" title="Cerrar">✕</button></span></div>
   <div class="calc-tabs"><button id="calc-tab-c" class="on" onclick="calcTab('c')">Calculadora</button><button id="calc-tab-s" onclick="calcTab('s')">Sumas y resto</button></div>
   <div id="calc-c">
-    <input class="calc-in" id="calc-expr" placeholder="Ej: 5.000.000 + 3.200.000 - 10%" autocomplete="off" oninput="calcLive()" onkeydown="if(event.key==='Enter'){calcEq();event.preventDefault();}">
+    <input class="calc-in" id="calc-expr" data-miles="expr" placeholder="Ej: 5.000.000 + 3.200.000 - 10%" autocomplete="off" oninput="calcLive()" onkeydown="if(event.key==='Enter'){calcEq();event.preventDefault();}">
     <div class="calc-res" id="calc-res">0</div>
     <div class="calc-keys">
       <button class="clr" onclick="calcKey('C')">C</button><button class="op" onclick="calcKey('(')">(</button><button class="op" onclick="calcKey(')')">)</button><button class="op" onclick="calcKey('/')">÷</button>
@@ -352,7 +352,7 @@
     </div>
     <div class="calc-sum">
       <div class="r"><span>Suma de las líneas</span><span id="calc-total" class="big">0</span></div>
-      <div class="r"><span>Monto total a pagar / disponible</span><input class="calc-in" id="calc-target" style="width:140px;text-align:right;font-size:13px;" placeholder="0" oninput="calcSumRender()"></div>
+      <div class="r"><span>Monto total a pagar / disponible</span><input class="calc-in" id="calc-target" data-miles="1" style="width:140px;text-align:right;font-size:13px;" placeholder="0" oninput="calcSumRender()"></div>
       <div class="r"><span id="calc-rest-label">Resto</span><span id="calc-rest" class="big">0</span></div>
     </div>
     <div style="display:flex;gap:6px;margin-top:8px;"><button class="btn-ghost btn-small" onclick="calcCopySum()">Copiar resumen</button></div>
@@ -414,6 +414,7 @@
       <button class="tab-btn" data-tab="month" onclick="switchTab('month')">Por mes</button>
       <button class="tab-btn" data-tab="stats" onclick="switchTab('stats')">Estadísticas</button>
       <button class="tab-btn" data-tab="descuentos" onclick="switchTab('descuentos')">Descuentos de cheques</button>
+      <button class="tab-btn" data-tab="cheqgrupo" onclick="switchTab('cheqgrupo')">Cheques de grupo por mes</button>
       <button class="tab-btn" data-tab="cobranzas" onclick="switchTab('cobranzas')">Cobranzas</button>
       <button class="tab-btn" data-tab="cobest" onclick="switchTab('cobest')">Estimación de ingresos</button>
       <button class="tab-btn" data-tab="cobsup" onclick="switchTab('cobsup')">Supervisores</button>
@@ -540,6 +541,9 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-ghost btn-small" data-mut onclick="dcOpenLinea()">+ Línea de descuento</button>
           <button class="btn-primary" data-mut onclick="dcOpenItem()">+ Descontar cheque</button>
+          <button class="btn-primary btn-small" data-mut data-imp onclick="dcTriggerGnb()">📄 Importar liquidación de descuento (GNB / Sudameris, PDF)</button>
+          <button class="btn-primary btn-small" data-mut onclick="dcOpenPaste()">📋 Pegar lista de cheques</button>
+          <input type="file" id="dc-gnb-input" accept=".pdf" multiple style="display:none" onchange="dcHandleGnb(event)">
         </div>
       </div>
       <div class="stat-grid" id="dc-summary" style="margin-bottom:20px;"></div>
@@ -560,6 +564,32 @@
         </select>
       </div>
       <div class="ledger"><table class="ltable" id="dc-items"></table></div>
+    </div>
+
+    <div class="panel" id="panel-cheqgrupo">
+      <div class="toolbar">
+        <h2>Cheques de grupo por mes</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn-ghost btn-small" onclick="gcShift(-1)">‹ Mes anterior</button>
+          <span class="pill" id="gc-month-label" style="min-width:150px;text-align:center;"></span>
+          <button class="btn-ghost btn-small" onclick="gcShift(1)">Mes siguiente ›</button>
+          <button class="btn-ghost btn-small" onclick="gcThisMonth()">Este mes</button>
+          <button class="btn-ghost btn-small" onclick="gcCopy()">Copiar resumen</button>
+          <button class="btn-primary btn-small" onclick="gcExport()">⬇ Descargar reporte (Excel)</button>
+        </div>
+      </div>
+      <p class="modal-sub" style="margin-top:-4px;">Cheques entre las empresas del grupo: Olga Fischer, Schapovaloff, Todo Fresco, DG, Nabax, Ciro y DYF (cheques propios). Cuenta la fecha en que se pagan (si cae en fin de semana o feriado, pasa al día hábil siguiente).</p>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:13px;"><input type="checkbox" id="gc-incl" checked onchange="renderCheqGrupo()"> Incluir también cheques cargados como "a proveedor" cuyo nombre coincide con estas empresas</label>
+      <div class="stat-grid" id="gc-summary" style="margin-bottom:20px;"></div>
+      <div class="section-title">Por empresa</div>
+      <div class="ledger" style="margin-bottom:24px;"><table class="ltable" id="gc-emp"></table></div>
+      <div class="section-title">Próximos 12 meses por empresa</div>
+      <div class="ledger" style="margin-bottom:24px;overflow-x:auto;"><table class="ltable" id="gc-matriz"></table></div>
+      <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <span>Detalle de cheques del mes</span>
+        <select id="gc-sel" onchange="gcSel=this.value;renderCheqGrupo()" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:6px 8px;border-radius:5px;"></select>
+      </div>
+      <div class="ledger"><table class="ltable" id="gc-det"></table></div>
     </div>
 
     <div class="panel" id="panel-deudames">
@@ -1030,7 +1060,7 @@
         </div>
         <div class="field">
           <label>Monto (Gs.)</label>
-          <input type="number" id="p-monto" min="0" step="1" required>
+          <input type="text" id="p-monto" inputmode="numeric" data-miles="1" autocomplete="off" placeholder="Ej: 5.000.000" required>
         </div>
         <div class="field">
           <label>Fecha de pago</label>
@@ -1140,7 +1170,7 @@
     <div class="field-grid">
       <div class="field"><label>Empresa</label><input type="text" id="dcl-empresa" list="dc-empresas-list" autocomplete="off" placeholder="Ej: Ciro Group S.R.L."></div>
       <div class="field"><label>Banco</label><input type="text" id="dcl-banco" list="bancos-list" autocomplete="off" placeholder="Elegí o escribí"></div>
-      <div class="field"><label>Límite de la línea (Gs.)</label><input type="number" id="dcl-limite" min="0" step="1" placeholder="0"></div>
+      <div class="field"><label>Límite de la línea (Gs.)</label><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="dcl-limite" placeholder="0"></div>
       <div class="field"><label>Tasa pactada (% mensual, opcional)</label><input type="number" id="dcl-tasa" min="0" step="0.01" placeholder="Ej: 1.8"></div>
       <div class="field full"><label>Nota (opcional)</label><input type="text" id="dcl-nota" placeholder="Ej: vence la línea en diciembre"></div>
     </div>
@@ -1161,12 +1191,13 @@
       <div class="field"><label>Tipo de cheque</label>
         <select id="dci-tipo"><option value="tercero">Cheque de cliente / tercero</option><option value="grupo">Cheque de empresa del grupo</option></select></div>
       <div class="field"><label>N° de cheque</label><input type="text" id="dci-numero" autocomplete="off" placeholder="Ej: 26863234"></div>
+      <div class="field"><label>Banco del cheque (librado)</label><input type="text" id="dci-bcheque" list="bancos-list" autocomplete="off" placeholder="Ej: Continental"></div>
       <div class="field"><label>Línea de descuento</label><select id="dci-linea" onchange="dcPickLinea()"></select></div>
       <div class="field"><label>Empresa que descontó</label><input type="text" id="dci-empresa" list="dc-empresas-list" autocomplete="off"></div>
       <div class="field"><label>Banco donde está</label><input type="text" id="dci-banco" list="bancos-list" autocomplete="off" placeholder="Elegí o escribí"></div>
       <div class="field"><label>Emisor / quien debe retomarlo</label><input type="text" id="dci-emisor" list="dc-empresas-list" autocomplete="off" placeholder="Ej: empresa del grupo o cliente"></div>
-      <div class="field"><label>Monto del cheque (Gs.)</label><input type="number" id="dci-monto" min="0" step="1" oninput="dcHint()"></div>
-      <div class="field"><label>Monto descontado / neto recibido (Gs.)</label><input type="number" id="dci-neto" min="0" step="1" oninput="dcHint()"></div>
+      <div class="field"><label>Monto del cheque (Gs.)</label><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="dci-monto" oninput="dcHint()" placeholder="0"></div>
+      <div class="field"><label>Monto descontado / neto recibido (Gs.)</label><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="dci-neto" oninput="dcHint()" placeholder="0"></div>
       <div class="field"><label>Fecha del descuento</label><input type="date" id="dci-fdesc" onchange="dcHint()"></div>
       <div class="field"><label>Vence / retomar el</label><input type="date" id="dci-fvenc" onchange="dcHint()"></div>
       <div class="field"><label>Estado</label>
@@ -1180,6 +1211,23 @@
     </div>
   </div>
 </div>
+<div class="overlay" id="dcp-overlay">
+  <div class="modal" style="max-width:720px;">
+    <h3>Pegar lista de cheques descontados</h3>
+    <p class="modal-sub">Copiá las filas desde Excel (fecha, monto, banco, librador) y pegalas acá. Se ignoran los encabezados y la fila de total.</p>
+    <textarea id="dcp-text" rows="9" oninput="dcPastePreview()" placeholder="02/03/2027&#9;50.000.000&#9;Sudameris&#9;DYF" style="width:100%;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:8px;border-radius:5px;font-family:'IBM Plex Mono',monospace;font-size:12px;"></textarea>
+    <div class="field-grid" style="margin-top:10px;">
+      <div class="field"><label>Fecha del descuento</label><input type="date" id="dcp-fdesc" onchange="dcPastePreview()"></div>
+      <div class="field"><label>Empresa que descontó</label><input type="text" id="dcp-empresa" list="dc-empresas-list" autocomplete="off"></div>
+      <div class="field"><label>Neto total recibido (opcional)</label><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="dcp-neto" placeholder="Para calcular costo y tasa"></div>
+    </div>
+    <p class="modal-sub" id="dcp-prev" style="margin-top:6px;"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn-ghost" onclick="dcClosePaste()">Cancelar</button>
+      <button type="button" class="btn-primary" onclick="dcApplyPaste()">Agregar</button>
+    </div>
+  </div>
+</div>
 <datalist id="dc-empresas-list"></datalist>
 
 <div class="overlay" id="fj-overlay">
@@ -1190,7 +1238,7 @@
     <div class="field-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;">
       <div class="field"><label>Pago a</label><input type="text" id="fj-entidad" placeholder="Ej: Funcionarios, ANDE"></div>
       <div class="field"><label>Concepto</label><input type="text" id="fj-concepto" placeholder="Ej: Quincena, Luz"></div>
-      <div class="field"><label>Monto (Gs.)</label><input type="text" id="fj-monto" inputmode="numeric" placeholder="0"></div>
+      <div class="field"><label>Monto (Gs.)</label><input type="text" id="fj-monto" inputmode="numeric" data-miles="1" autocomplete="off" placeholder="0"></div>
       <div class="field"><label>Cuándo se paga</label>
         <select id="fj-regla" onchange="fjReglaChange()">
           <option value="quincena">Quincena (día 15)</option>
@@ -3121,6 +3169,7 @@ function renderActivePanel(){
   else if(activeTab==='month') renderMonthTab();
   else if(activeTab==='stats') renderStatsTab();
   else if(activeTab==='descuentos') renderDescuentos();
+  else if(activeTab==='cheqgrupo') renderCheqGrupo();
   else if(activeTab==='deudames') renderDeudaMesTab();
   else if(activeTab==='gastos') renderGastosTab();
   else if(activeTab==='cobranzas') renderCobranzasTab();
@@ -3454,7 +3503,7 @@ function fjAdd(){
 }
 function fjEdit(id){
   const f = fijos.find(function(x){ return x.id===id; }); if(!f) return; fjEditId = id;
-  document.getElementById('fj-entidad').value = f.entidad; document.getElementById('fj-concepto').value = f.concepto; document.getElementById('fj-monto').value = f.monto;
+  document.getElementById('fj-entidad').value = f.entidad; document.getElementById('fj-concepto').value = f.concepto; document.getElementById('fj-monto').value = mFmt(f.monto);
   document.getElementById('fj-regla').value = f.regla; if(f.regla==='dia') document.getElementById('fj-dia').value = f.dia; if(f.regla==='semana') document.getElementById('fj-sem').value = f.dia;
   document.getElementById('fj-add-btn').textContent = 'Guardar cambios'; fjReglaChange();
 }
@@ -4323,10 +4372,168 @@ function renderDescuentos(){
     : '<tr><th>Vence</th><th></th><th>Tipo</th><th>Empresa / banco</th><th>Emisor</th><th>N°</th><th class="mono">Monto</th><th class="mono">Descontado</th><th class="mono">Costo</th><th class="mono">Tasa mes</th><th style="text-align:right;">Acciones</th></tr>' +
       all.map(function(i){
         return '<tr><td class="mono">'+(i.fechaVenc?formatDate(i.fechaVenc):'—')+'</td><td>'+venc(i)+'</td><td>'+(i.tipo==='grupo'?'<span class="badge">Grupo</span>':'Tercero')+'</td>' +
-          '<td>'+escapeHtml(i.empresa||'—')+' · '+escapeHtml(i.banco||'—')+'</td><td>'+escapeHtml(i.emisor||'—')+'</td><td class="mono">'+escapeHtml(i.numero||'—')+'</td>' +
+          '<td>'+escapeHtml(i.empresa||'—')+' · '+escapeHtml(i.banco||'—')+'</td><td>'+escapeHtml(i.emisor||'—')+'</td><td class="mono">'+escapeHtml(i.numero||'—')+(i.bancoCheque?'<div class="modal-sub" style="margin:0;">'+escapeHtml(i.bancoCheque)+'</div>':'')+(i.prestamo?'<div class="modal-sub" style="margin:0;">Préstamo '+escapeHtml(i.prestamo)+'</div>':'')+'</td>' +
           '<td class="mono">'+money(i.monto)+'</td><td class="mono">'+(Number(i.neto)>0?money(i.neto):'—')+'</td><td class="mono">'+(dcCosto(i)?money(dcCosto(i)):'—')+'</td><td class="mono">'+dcPct(dcTasaMes(i))+'</td>' +
           '<td style="text-align:right;white-space:nowrap;">'+acc(i)+'</td></tr>';
       }).join('');
+}
+/* importar liquidación de descuento (PDF del banco GNB) */
+let dcPendingImport = null;
+function dcTriggerGnb(){ if(!needFlag('importar','importar archivos')) return; if(!canEditKey('descuentos')) return denyEdit(); document.getElementById('dc-gnb-input').click(); }
+function dcNum(s){ return parseFloat(String(s).replace(/,/g,''))||0; }
+function dcDMY(s){ const m = String(s).match(/(\d{2})\/(\d{2})\/(\d{2,4})/); if(!m) return ''; const y = m[3].length===2 ? '20'+m[3] : m[3]; return y+'-'+m[2]+'-'+m[1]; }
+function dcParseGnb(lines){
+  const txt = lines.join('\n');
+  if(!/LIQUIDACION DE DESCUENTO/i.test(txt)) return null;
+  const g = function(re){ const m = txt.match(re); return m ? m[1] : ''; };
+  const L = {banco:'GNB', lista:g(/Nro\.\s*Lista\s+(\d+)/), operacion:g(/Operaci[oó]n\s+(\d+)/), fechaValor:dcDMY(g(/Fecha Valor\s+(\d{2}\/\d{2}\/\d{2,4})/)),
+    tasa:dcNum(g(/Tasa Dto\.\s*\(%\)\s+([\d.,]+)/)), tan:dcNum(g(/TAN\s*\(%\)\s+([\d.,]+)/)), tae:dcNum(g(/TAE\s*\(%\)\s+([\d.,]+)/)),
+    empresa:(g(/Nombre Cuenta\s+(.+?)(?:\s+Fecha Valor|\s{2,}|$)/m)||'').replace(/\s+Tasa.*$/,'').replace(/\s+Nro\..*$/,'').trim(),
+    importe:dcNum(g(/Importe del Prestamo\s+([\d.,]+)/)), interes:dcNum(g(/Inter[eé]s Cobrado\s+([\d.,]+)/)), ivaInt:dcNum(g(/IVA s\/Inter[eé]s\s*(?:\d+\s*%)?\s+([\d.,]+)/i)),
+    comision:dcNum(g(/Comisi[oó]n\s+([\d.,]+)/)), ivaCom:dcNum(g(/Iva s\/Comisi[oó]n\s*(?:\d+\s*%)?\s+([\d.,]+)/i)), neto:dcNum(g(/Importe NETO\s+([\d.,]+)/)), docs:[]};
+  const re = /^(\d+)\s+(\S+)\s+(\d+)\s+(.+?)\s+([\d,]+\.\d{2})\s+(\d{2}\/\d{2}\/\d{2,4})\s+(\d{2}\/\d{2}\/\d{2,4})\s+(\d+)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$/;
+  lines.forEach(function(t){
+    const m = t.match(re); if(!m) return;
+    L.docs.push({corr:parseInt(m[1],10), numero:m[2], bancoCheque:m[4].trim(), monto:dcNum(m[5]), fechaVenc:dcDMY(m[6]), fechaCheque:dcDMY(m[7]), plazo:parseInt(m[8],10), capital:dcNum(m[9]), interes:dcNum(m[10])});
+  });
+  if(!L.docs.length) return null;
+  // neto de cada cheque = monto − interés − IVA − parte de la comisión (con IVA); el último absorbe el redondeo para que cierre con el neto del banco
+  const totM = L.docs.reduce(function(s,d){ return s+d.monto; },0) || 1;
+  const ivaRate = L.interes>0 ? L.ivaInt/L.interes : 0.1, comTot = L.comision+L.ivaCom;
+  let acum = 0;
+  L.docs.forEach(function(d,i){
+    d.costo = Math.round(d.interes*(1+ivaRate) + comTot*d.monto/totM);
+    acum += d.costo;
+  });
+  if(L.neto>0){ const costoReal = L.importe-L.neto, dif = costoReal-acum; if(Math.abs(dif)<=L.docs.length+2){ const big = L.docs.reduce(function(a,b){ return b.monto>a.monto?b:a; }); big.costo += dif; } }
+  L.docs.forEach(function(d){ d.neto = d.monto-d.costo; });
+  L.suma = totM; L.cuadra = !L.importe || Math.abs(L.importe-totM)<1;
+  return L;
+}
+function dcParseSud(lines){
+  const txt = lines.join('\n');
+  if(!/DETALLE DE DOCUMENTOS PROCESADOS/i.test(txt) || !/Descuento de cheques/i.test(txt)) return null;
+  const g = function(re){ const m = txt.match(re); return m ? m[1].trim() : ''; };
+  const L = {banco:'Sudameris', lista:g(/Operaci[oó]n\s*:\s*(\d+)/), operacion:g(/Operaci[oó]n\s*:\s*(\d+)/), fechaValor:dcDMY(g(/Fecha Valor\s*:\s*(\d{2}\/\d{2}\/\d{2,4})/)),
+    tasa:dcNum(g(/Tasa Pactada\s*:\s*([\d.,]+)/)), tae:0, empresa:g(/Cliente\s*:\s*(.+)$/m), docs:[], importe:0, neto:0};
+  const re = /^(\d+)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{2,4})\s+(\d+)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+(\d+)\s+(.+?)\s+(\d+)\s+(.+)$/;
+  lines.forEach(function(t){
+    const m = t.match(re); if(!m) return;
+    const monto = dcNum(m[5]), interes = dcNum(m[7]), iva = dcNum(m[8]);
+    L.docs.push({corr:parseInt(m[1],10), numero:m[9], bancoCheque:m[10].trim(), librador:m[12].trim(), monto:monto, fechaCheque:dcDMY(m[2]), fechaVenc:dcDMY(m[3]), plazo:parseInt(m[4],10), costo:Math.round(interes+iva), neto:monto-Math.round(interes+iva)});
+  });
+  if(!L.docs.length) return null;
+  L.importe = L.docs.reduce(function(s,d){ return s+d.monto; },0);
+  L.neto = L.docs.reduce(function(s,d){ return s+d.neto; },0);
+  const tot = txt.match(/Totales\s*=\s*([\d,]+\.\d{2})/);
+  L.cuadra = !tot || Math.abs(dcNum(tot[1])-L.importe)<1;
+  return L;
+}
+function dcParseLiq(lines){ return dcParseGnb(lines) || dcParseSud(lines); }
+/* pegar lista de cheques (fecha, monto, banco, librador) */
+const DC_BANCOS = ['Continental','Sudameris','GNB','Familiar','Atlas','BNF','Itaú','Basa','Bancop','Ueno'];
+function dcOpenPaste(){
+  if(!needFlag('importar','importar datos')) return; if(!canEditKey('descuentos')) return denyEdit();
+  dcEmpresasList();
+  document.getElementById('dcp-text').value = ''; document.getElementById('dcp-neto').value = '';
+  document.getElementById('dcp-fdesc').value = todayISOStr(); document.getElementById('dcp-empresa').value = COMPANY_NAME;
+  dcPastePreview();
+  document.getElementById('dcp-overlay').classList.add('open');
+}
+function dcClosePaste(){ document.getElementById('dcp-overlay').classList.remove('open'); }
+function dcParsePaste(text){
+  const rows = [];
+  String(text||'').split(/\r?\n/).forEach(function(line){
+    const dm = line.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(!dm) return;
+    const iso = dcDMY(dm[1].padStart(2,'0')+'/'+dm[2].padStart(2,'0')+'/'+dm[3]);
+    const rest = line.slice(line.indexOf(dm[0])+dm[0].length).trim();
+    const am = rest.match(/^([\d.,]+)\s*(.*)$/); if(!am) return;
+    const monto = parseFloat(am[1].replace(/\./g,'').replace(',','.')); if(!(monto>0)) return;
+    let banco = '', lib = '';
+    const parts = am[2].split(/\t+|\s{2,}/).map(function(x){ return x.trim(); }).filter(Boolean);
+    if(parts.length>=2){ banco = parts[0]; lib = parts.slice(1).join(' '); }
+    else if(parts.length===1){ const w = parts[0].split(/\s+/); banco = w[0]; lib = w.slice(1).join(' '); }
+    const kb = DC_BANCOS.find(function(b){ return b.toLowerCase()===banco.toLowerCase(); });
+    rows.push({fechaVenc:iso, monto:monto, banco:kb||banco, librador:lib});
+  });
+  return rows;
+}
+function dcPastePreview(){
+  const r = dcParsePaste(document.getElementById('dcp-text').value);
+  document.getElementById('dcp-prev').textContent = r.length ? 'Se leyeron '+r.length+' cheque(s) por '+money(r.reduce(function(s,x){ return s+x.monto; },0))+'.' : 'Todavía no se leyó ningún cheque.';
+}
+function dcApplyPaste(){
+  const rows = dcParsePaste(document.getElementById('dcp-text').value);
+  if(!rows.length){ appAlert('No encontré filas con fecha y monto. Pegá las columnas copiadas desde Excel.'); return; }
+  const fdesc = document.getElementById('dcp-fdesc').value || todayISOStr();
+  const empresa = document.getElementById('dcp-empresa').value.trim() || COMPANY_NAME;
+  const netoTot = mNum(document.getElementById('dcp-neto').value)||0;
+  const hoy = todayISOStr(), norm = function(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]/g,''); };
+  const have = {}; descuentos.items.forEach(function(i){ have[i.fechaVenc+'|'+Math.round(i.monto)+'|'+norm(i.banco)+'|'+norm(i.emisor)] = 1; });
+  const nuevos = rows.filter(function(r){ return !have[r.fechaVenc+'|'+Math.round(r.monto)+'|'+norm(r.banco)+'|'+norm(r.librador)]; });
+  const dup = rows.length-nuevos.length;
+  if(!nuevos.length){ appAlert('Esos '+rows.length+' cheques ya estaban cargados.'); return; }
+  const totM = nuevos.reduce(function(s,r){ return s+r.monto; },0);
+  const base = nuevos.reduce(function(s,r){ return s+r.monto*Math.max(1,dcDias(fdesc,r.fechaVenc)); },0);
+  const costoTot = (netoTot>0 && netoTot<=totM) ? totM-netoTot : 0;
+  let nLin = 0, n = 0, acum = 0;
+  nuevos.forEach(function(r,idx){
+    const bre = r.banco ? new RegExp(r.banco.replace(/[^\w]/g,'.'),'i') : null;
+    let lin = descuentos.lineas.find(function(l){ return bre && bre.test(l.banco||'') && norm(l.empresa)===norm(empresa); });
+    if(!lin){ const g = descuentos.lineas.filter(function(l){ return bre && bre.test(l.banco||''); }); if(g.length===1) lin = g[0]; }
+    if(!lin && r.banco){ lin = {id:uid('dcl_'), empresa:empresa, banco:r.banco, limite:0, tasa:0, nota:'Creada al pegar una lista: completá el límite.'}; descuentos.lineas.push(lin); nLin++; }
+    let costo = 0;
+    if(costoTot>0){ costo = idx===nuevos.length-1 ? costoTot-acum : Math.round(costoTot*r.monto*Math.max(1,dcDias(fdesc,r.fechaVenc))/base); acum += costo; }
+    const grupo = /dyf|d&f|ciro/i.test(r.librador||'');
+    descuentos.items.push({id:uid('dci_'), tipo: grupo?'grupo':'tercero', numero:'', bancoCheque:'', lineaId: lin?lin.id:'', empresa:empresa, banco:r.banco, emisor:r.librador,
+      monto:r.monto, neto: costoTot>0 ? r.monto-costo : 0, fechaDesc:fdesc, fechaVenc:r.fechaVenc, estado: r.fechaVenc<hoy ? 'Cobrado' : 'En banco', nota:'Cargado desde lista pegada', pagoId:''});
+    n++;
+  });
+  persistDesc(); dcClosePaste(); renderDescuentos();
+  appAlert('Listo: se agregaron '+n+' cheques por '+money(totM)+'.'+(dup?' '+dup+' ya estaban y se omitieron.':'')+(nLin?' Se creó una línea nueva con límite 0: completá el límite con ✎.':'')+(costoTot>0?'':' Sin el neto recibido no se calcula costo ni tasa; lo podés completar en cada cheque con ✎.'));
+}
+async function dcHandleGnb(e){
+  const files = Array.prototype.slice.call(e.target.files||[]); e.target.value = '';
+  if(!files.length) return;
+  const lists = [], bad = [];
+  for(let i=0;i<files.length;i++){
+    try{ const L = dcParseLiq(await opPdfLines(files[i])); if(L) lists.push(L); else bad.push(files[i].name); }
+    catch(err){ console.error(err); bad.push(files[i].name); }
+  }
+  if(!lists.length){ appAlert('No encontré una liquidación de descuento en '+(files.length>1?'esos archivos':'ese archivo')+'. Tiene que ser el PDF de liquidación de descuento de GNB o el detalle de documentos procesados de Sudameris.'); return; }
+  const hoy = todayISOStr(); let nuevos = 0, dup = 0, vencidos = 0, total = 0;
+  const have = {}; descuentos.items.forEach(function(i){ if(i.lista) have[i.lista+'|'+i.numero+'|'+i.corr] = 1; });
+  lists.forEach(function(L){ L.docs.forEach(function(d){ if(have[L.lista+'|'+d.numero+'|'+d.corr]){ d.dup = true; dup++; } else { nuevos++; total += d.monto; if(d.fechaVenc<hoy) vencidos++; } }); });
+  dcPendingImport = lists;
+  let msg = 'Liquidaciones encontradas:\n';
+  lists.forEach(function(L){
+    msg += '\n· '+L.banco+' · Op. '+L.lista+' ('+L.empresa+') · '+L.docs.length+' cheques · '+money(L.importe)+' · neto '+money(L.neto)+' · tasa '+L.tasa+'%'+(L.tae?' (TAE '+L.tae+'%)':'')+(L.cuadra?'':' ⚠ la suma de los cheques no coincide con el total del PDF');
+  });
+  msg += '\n\nSe agregan '+nuevos+' cheques descontados ('+money(total)+')'+(dup?'; '+dup+' ya estaban cargados y se omiten':'')+(vencidos?'. '+vencidos+' ya pasaron su fecha de reembolso y se cargan como "Cobrado"':'')+'.'+(bad.length?'\nNo se pudo leer: '+bad.join(', ')+'.':'');
+  if(nuevos===0){ appAlert(msg+'\n\nNo hay nada nuevo para agregar.'); dcPendingImport = null; return; }
+  appConfirm(msg+'\n\n¿Agregar?', dcApplyGnb);
+}
+function dcApplyGnb(){
+  if(!dcPendingImport) return;
+  const hoy = todayISOStr(); let n = 0, nuevasLineas = 0;
+  const norm = function(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]/g,''); };
+  dcPendingImport.forEach(function(L){
+    const bre = new RegExp(L.banco,'i');
+    let lin = descuentos.lineas.find(function(l){ return bre.test(l.banco||'') && norm(l.empresa)===norm(L.empresa); });
+    if(!lin){ const g = descuentos.lineas.filter(function(l){ return bre.test(l.banco||''); }); if(g.length===1) lin = g[0]; }
+    if(!lin){ lin = {id:uid('dcl_'), empresa:L.empresa||COMPANY_NAME, banco:L.banco, limite:0, tasa:0, nota:'Creada al importar una liquidación: completá el límite de la línea.'}; descuentos.lineas.push(lin); nuevasLineas++; }
+    if(!lin.tasa && L.tae) lin.tasa = 0;
+    L.docs.forEach(function(d){
+      if(d.dup) return;
+      descuentos.items.push({id:uid('dci_'), tipo:'tercero', numero:d.numero, bancoCheque:d.bancoCheque, lineaId:lin.id, empresa:L.empresa, banco:L.banco, emisor:d.librador||'',
+        monto:d.monto, neto:d.neto, fechaDesc:L.fechaValor, fechaVenc:d.fechaVenc, fechaCheque:d.fechaCheque, estado: d.fechaVenc<hoy ? 'Cobrado' : 'En banco',
+        nota: L.banco==='GNB' ? 'Lista '+L.lista+' · Op. '+L.operacion+' · tasa '+L.tasa+'% anual lineal · TAE '+L.tae+'%' : 'Op. '+L.operacion+' · tasa pactada '+L.tasa+'%'+(d.librador?' · Librador: '+d.librador:''), lista:L.lista, corr:d.corr, prestamo: L.banco==='GNB' ? '0'+L.operacion+'-'+String(d.corr).padStart(3,'0') : L.operacion+'-'+d.corr, pagoId:''});
+      n++;
+    });
+  });
+  dcPendingImport = null;
+  persistDesc(); renderDescuentos();
+  appAlert('Listo: se agregaron '+n+' cheques descontados.'+(nuevasLineas?' Se creó una línea nueva con límite 0: tocá ✎ en la línea y poné el límite para ver el disponible.':''));
 }
 /* líneas */
 function dcOpenLinea(id){
@@ -4337,7 +4544,7 @@ function dcOpenLinea(id){
   document.getElementById('dcl-id').value = l ? l.id : '';
   document.getElementById('dcl-empresa').value = l ? (l.empresa||'') : COMPANY_NAME;
   document.getElementById('dcl-banco').value = l ? (l.banco||'') : '';
-  document.getElementById('dcl-limite').value = l ? l.limite : '';
+  document.getElementById('dcl-limite').value = l ? mFmt(l.limite) : '';
   document.getElementById('dcl-tasa').value = l && l.tasa ? l.tasa : '';
   document.getElementById('dcl-nota').value = l ? (l.nota||'') : '';
   document.getElementById('dcl-overlay').classList.add('open');
@@ -4345,7 +4552,7 @@ function dcOpenLinea(id){
 function dcCloseLinea(){ document.getElementById('dcl-overlay').classList.remove('open'); }
 function dcSaveLinea(){
   const empresa = document.getElementById('dcl-empresa').value.trim(), banco = document.getElementById('dcl-banco').value.trim();
-  const limite = parseFloat(document.getElementById('dcl-limite').value);
+  const limite = mNum(document.getElementById('dcl-limite').value);
   if(!empresa || !banco){ appAlert('Completá la empresa y el banco.'); return; }
   if(!(limite>=0)){ appAlert('Ingresá el límite de la línea.'); return; }
   const data = {empresa:empresa, banco:banco, limite:limite, tasa:parseFloat(document.getElementById('dcl-tasa').value)||0, nota:document.getElementById('dcl-nota').value.trim()};
@@ -4388,12 +4595,13 @@ function dcOpenItem(id){
   sel.value = it ? (it.pagoId||'') : '';
   document.getElementById('dci-tipo').value = it ? it.tipo : 'tercero';
   document.getElementById('dci-numero').value = it ? (it.numero||'') : '';
+  document.getElementById('dci-bcheque').value = it ? (it.bancoCheque||'') : '';
   document.getElementById('dci-linea').value = it ? (it.lineaId||'') : '';
   document.getElementById('dci-empresa').value = it ? (it.empresa||'') : COMPANY_NAME;
   document.getElementById('dci-banco').value = it ? (it.banco||'') : '';
   document.getElementById('dci-emisor').value = it ? (it.emisor||'') : '';
-  document.getElementById('dci-monto').value = it ? it.monto : '';
-  document.getElementById('dci-neto').value = it && it.neto ? it.neto : '';
+  document.getElementById('dci-monto').value = it ? mFmt(it.monto) : '';
+  document.getElementById('dci-neto').value = it && it.neto ? mFmt(it.neto) : '';
   document.getElementById('dci-fdesc').value = it ? (it.fechaDesc||'') : todayISOStr();
   document.getElementById('dci-fvenc').value = it ? (it.fechaVenc||'') : '';
   document.getElementById('dci-estado').value = it ? it.estado : 'En banco';
@@ -4408,7 +4616,7 @@ function dcPickPago(){
   const pc = pagoSplitConcepto(p.concepto);
   document.getElementById('dci-tipo').value = 'grupo';
   document.getElementById('dci-numero').value = pc.numero || '';
-  document.getElementById('dci-monto').value = p.monto;
+  document.getElementById('dci-monto').value = mFmt(p.monto);
   document.getElementById('dci-fvenc').value = p.fecha;
   document.getElementById('dci-emisor').value = COMPANY_NAME;
   document.getElementById('dci-empresa').value = p.entidad;
@@ -4423,7 +4631,7 @@ function dcPickLinea(){
 }
 function dcHint(){
   const h = document.getElementById('dci-hint');
-  const it = {monto:parseFloat(document.getElementById('dci-monto').value)||0, neto:parseFloat(document.getElementById('dci-neto').value)||0, fechaDesc:document.getElementById('dci-fdesc').value, fechaVenc:document.getElementById('dci-fvenc').value};
+  const it = {monto:mNum(document.getElementById('dci-monto').value)||0, neto:mNum(document.getElementById('dci-neto').value)||0, fechaDesc:document.getElementById('dci-fdesc').value, fechaVenc:document.getElementById('dci-fvenc').value};
   const l = descuentos.lineas.find(function(x){ return x.id===document.getElementById('dci-linea').value; });
   const parts = [];
   if(it.neto>0 && it.monto>0){
@@ -4441,15 +4649,15 @@ function dcHint(){
   h.textContent = parts.join(' — ');
 }
 function dcSaveItem(){
-  const monto = parseFloat(document.getElementById('dci-monto').value);
+  const monto = mNum(document.getElementById('dci-monto').value);
   if(!(monto>0)){ appAlert('Ingresá el monto del cheque.'); return; }
   const fv = document.getElementById('dci-fvenc').value;
   if(!fv){ appAlert('Ingresá la fecha de vencimiento (cuándo hay que retomarlo).'); return; }
   const data = {
-    tipo:document.getElementById('dci-tipo').value, numero:document.getElementById('dci-numero').value.trim(),
+    tipo:document.getElementById('dci-tipo').value, numero:document.getElementById('dci-numero').value.trim(), bancoCheque:document.getElementById('dci-bcheque').value.trim(),
     lineaId:document.getElementById('dci-linea').value, empresa:document.getElementById('dci-empresa').value.trim(),
     banco:document.getElementById('dci-banco').value.trim(), emisor:document.getElementById('dci-emisor').value.trim(),
-    monto:monto, neto:parseFloat(document.getElementById('dci-neto').value)||0,
+    monto:monto, neto:mNum(document.getElementById('dci-neto').value)||0,
     fechaDesc:document.getElementById('dci-fdesc').value, fechaVenc:fv,
     estado:document.getElementById('dci-estado').value, nota:document.getElementById('dci-nota').value.trim(),
     pagoId:document.getElementById('dci-pago').value
@@ -4472,6 +4680,113 @@ function dcDelItem(id){
     descuentos.items = descuentos.items.filter(function(i){ return i.id!==id; });
     persistDesc(); renderDescuentos();
   });
+}
+
+/* ---------- cheques de grupo por mes ---------- */
+const GC_EMPRESAS = [
+  {k:'Olga Fischer', re:/olga|fischer/}, {k:'Schapovaloff', re:/schapo/}, {k:'Todo Fresco', re:/todofresco/},
+  {k:'DG', re:/^dg($|[^a-z])|[^a-z]dg($|[^a-z])/}, {k:'Nabax', re:/nabax/}, {k:'Ciro', re:/ciro/}, {k:'DYF', re:/dyf|d&f|d\s*&\s*f/}
+];
+const GC_OTRAS = 'Otras empresas del grupo';
+let gcY = new Date().getFullYear(), gcM = new Date().getMonth(), gcSel = '';
+function gcEmpresaOf(ent){
+  const raw = String(ent||'').toLowerCase().replace(/\./g,' ').replace(/\s+/g,' ').trim();
+  const compact = raw.replace(/\s/g,'');
+  for(let i=0;i<GC_EMPRESAS.length;i++){ const g = GC_EMPRESAS[i]; if(g.re.test(raw) || g.re.test(compact)) return g.k; }
+  return null;
+}
+function gcItems(y, m){
+  const incl = document.getElementById('gc-incl') ? document.getElementById('gc-incl').checked : true;
+  return dmItems(y,m).filter(function(it){ return it.tipo==='ChequeGrupo' || (incl && it.tipo==='Cheque' && gcEmpresaOf(it.entidad)); })
+    .map(function(it){ return Object.assign({}, it, {emp: gcEmpresaOf(it.entidad) || GC_OTRAS}); });
+}
+function gcShift(d){ const n = new Date(gcY, gcM+d, 1); gcY = n.getFullYear(); gcM = n.getMonth(); gcSel = ''; renderCheqGrupo(); }
+function gcThisMonth(){ gcY = new Date().getFullYear(); gcM = new Date().getMonth(); gcSel = ''; renderCheqGrupo(); }
+function gcCols(items){ const cols = GC_EMPRESAS.map(function(g){ return g.k; }); if(items && items.some(function(i){ return i.emp===GC_OTRAS; })) cols.push(GC_OTRAS); return cols; }
+function gcMatrix(){
+  const rows = []; let anyOtras = false;
+  for(let k=0;k<12;k++){
+    const d = new Date(gcY, gcM+k, 1), its = gcItems(d.getFullYear(), d.getMonth());
+    if(its.some(function(i){ return i.emp===GC_OTRAS; })) anyOtras = true;
+    const by = {}; its.forEach(function(i){ by[i.emp] = (by[i.emp]||0)+i.monto; });
+    rows.push({label:MESES_ES[d.getMonth()]+' '+d.getFullYear(), by:by, total:its.reduce(function(s,i){ return s+i.monto; },0), n:its.length, y:d.getFullYear(), m:d.getMonth()});
+  }
+  const cols = GC_EMPRESAS.map(function(g){ return g.k; }); if(anyOtras) cols.push(GC_OTRAS);
+  return {rows:rows, cols:cols};
+}
+function renderCheqGrupo(){
+  document.getElementById('gc-month-label').textContent = MESES_ES[gcM]+' '+gcY;
+  const items = gcItems(gcY, gcM), all = dmAgg(items), today = todayISOStr();
+  document.getElementById('gc-summary').innerHTML =
+    '<div class="stat"><div class="stat-label">Total cheques de grupo del mes</div><div class="stat-value">'+money(all.total)+'</div><div class="stat-sub">'+all.n+' cheque(s)</div></div>' +
+    '<div class="stat'+(all.pendiente>0?' alert':'')+'"><div class="stat-label">Pendiente de pago</div><div class="stat-value">'+money(all.pendiente)+'</div></div>' +
+    '<div class="stat"><div class="stat-label">Ya pagado</div><div class="stat-value">'+money(all.pagado)+'</div></div>';
+  const by = {}; items.forEach(function(i){ (by[i.emp] = by[i.emp]||[]).push(i); });
+  const cols = gcCols(items);
+  document.getElementById('gc-emp').innerHTML = '<tr><th>Empresa</th><th class="mono">Cheques</th><th class="mono">Total</th><th class="mono">Ya pagado</th><th class="mono">Pendiente</th><th class="mono">% del total</th></tr>' +
+    cols.map(function(c){
+      const a = dmAgg(by[c]||[]);
+      return '<tr class="row-click'+(gcSel===c?' row-sel':'')+'" style="cursor:pointer;" onclick="gcSel=(gcSel===\''+c.replace(/'/g,"\\'")+'\'?\'\':\''+c.replace(/'/g,"\\'")+'\');renderCheqGrupo()"><td>'+escapeHtml(c)+'</td><td class="mono">'+a.n+'</td><td class="mono">'+(a.total?money(a.total):'—')+'</td><td class="mono">'+(a.pagado?money(a.pagado):'—')+'</td><td class="mono">'+(a.pendiente?money(a.pendiente):'—')+'</td><td class="mono">'+(all.total>0&&a.total?(a.total/all.total*100).toFixed(1)+' %':'—')+'</td></tr>';
+    }).join('') +
+    '<tr class="total-row"><td>Total</td><td class="mono">'+all.n+'</td><td class="mono">'+money(all.total)+'</td><td class="mono">'+money(all.pagado)+'</td><td class="mono">'+money(all.pendiente)+'</td><td class="mono">100 %</td></tr>';
+
+  const mx = gcMatrix();
+  const colTot = {}; mx.cols.forEach(function(c){ colTot[c] = 0; });
+  document.getElementById('gc-matriz').innerHTML = '<tr><th>Mes</th>'+mx.cols.map(function(c){ return '<th class="mono">'+escapeHtml(c)+'</th>'; }).join('')+'<th class="mono">Total</th></tr>' +
+    mx.rows.map(function(r){
+      mx.cols.forEach(function(c){ colTot[c] += r.by[c]||0; });
+      return '<tr class="row-click" style="cursor:pointer;" onclick="gcY='+r.y+';gcM='+r.m+';gcSel=\'\';renderCheqGrupo()"><td>'+r.label+'</td>'+mx.cols.map(function(c){ return '<td class="mono">'+(r.by[c]?money(r.by[c]):'—')+'</td>'; }).join('')+'<td class="mono"><b>'+(r.total?money(r.total):'—')+'</b></td></tr>';
+    }).join('') +
+    '<tr class="total-row"><td>Total 12 meses</td>'+mx.cols.map(function(c){ return '<td class="mono">'+money(colTot[c])+'</td>'; }).join('')+'<td class="mono">'+money(mx.rows.reduce(function(s,r){ return s+r.total; },0))+'</td></tr>';
+
+  const sel = document.getElementById('gc-sel');
+  sel.innerHTML = '<option value="">Todas las empresas</option>' + cols.map(function(c){ return '<option value="'+escapeHtml(c)+'"'+(c===gcSel?' selected':'')+'>'+escapeHtml(c)+'</option>'; }).join('');
+  sel.value = gcSel;
+  const list = (gcSel ? items.filter(function(i){ return i.emp===gcSel; }) : items).slice().sort(function(a,b){ return a.eff.localeCompare(b.eff) || b.monto-a.monto; });
+  let sum = 0;
+  document.getElementById('gc-det').innerHTML = list.length===0 ? '<tr><td class="empty" style="border:none;">No hay cheques de grupo para mostrar.</td></tr>' :
+    '<tr><th class="mono">Fecha de pago</th><th>Empresa</th><th>Detalle</th><th>Estado</th><th class="mono">Monto</th><th style="text-align:right;">Acciones</th></tr>' +
+    list.map(function(it){
+      sum += it.monto;
+      let badge = '<span class="pill">Pagado</span>';
+      if(!it.pagado) badge = it.eff<today ? '<span class="badge badge-late">Vencido</span>' : (it.eff===today ? '<span class="badge badge-warn">Hoy</span>' : '<span class="badge badge-ok">Pendiente</span>');
+      return '<tr><td class="mono">'+formatDate(it.eff)+'</td><td>'+escapeHtml(it.entidad)+(it.emp!==it.entidad?' <span class="pill">'+escapeHtml(it.emp)+'</span>':'')+'</td><td>'+escapeHtml(it.detalle)+'</td><td>'+badge+'</td><td class="mono">'+money(it.monto)+'</td>' +
+        '<td style="text-align:right;">'+(!it.pagado ? '<button class="icon-btn" title="Marcar pagado" onclick="markObligacionPaid(\'\',\'\',\''+it.pagoId+'\')">✓</button> ' : '')+'<button class="icon-btn" title="Editar" onclick="editPago(\''+it.pagoId+'\')">✎</button></td></tr>';
+    }).join('') +
+    '<tr class="total-row"><td colspan="4">Total'+(gcSel?' — '+escapeHtml(gcSel):'')+'</td><td class="mono">'+money(sum)+'</td><td></td></tr>';
+}
+function gcCopy(){
+  const items = gcItems(gcY, gcM), all = dmAgg(items), by = {};
+  items.forEach(function(i){ (by[i.emp] = by[i.emp]||[]).push(i); });
+  let t = 'Cheques de grupo — '+MESES_ES[gcM]+' '+gcY+'\n' + gcCols(items).map(function(c){ const a = dmAgg(by[c]||[]); return c+': '+money(a.total)+' ('+a.n+' cheque'+(a.n===1?'':'s')+')'; }).join('\n') +
+    '\nTOTAL: '+money(all.total)+' · pagado '+money(all.pagado)+' · pendiente '+money(all.pendiente);
+  const ok = function(){ appAlert('Resumen copiado. Ya podés pegarlo en un mensaje.'); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function(){ prompt('Copiá el resumen:', t); }); else prompt('Copiá el resumen:', t);
+}
+function gcExport(){
+  if(typeof XLSX==='undefined'){ appAlert('Para armar el Excel hace falta conexión a internet (se carga una librería). Conectate y probá de nuevo.'); return; }
+  const items = gcItems(gcY, gcM), all = dmAgg(items), cols = gcCols(items), by = {};
+  items.forEach(function(i){ (by[i.emp] = by[i.emp]||[]).push(i); });
+  const titulo = 'Cheques de grupo — '+MESES_ES[gcM]+' '+gcY;
+  const a1 = [[COMPANY_NAME],[titulo],[], ['Empresa','Cheques','Total','Ya pagado','Pendiente']];
+  cols.forEach(function(c){ const a = dmAgg(by[c]||[]); a1.push([c, a.n, a.total, a.pagado, a.pendiente]); });
+  a1.push(['TOTAL', all.n, all.total, all.pagado, all.pendiente]);
+  const a2 = [['Fecha de pago','Empresa','Nombre cargado','Detalle','Estado','Monto']];
+  items.slice().sort(function(a,b){ return a.eff.localeCompare(b.eff) || a.emp.localeCompare(b.emp); }).forEach(function(i){ a2.push([formatDate(i.eff), i.emp, i.entidad, i.detalle, i.pagado?'Pagado':'Pendiente', i.monto]); });
+  a2.push(['','','','','TOTAL', all.total]);
+  const mx = gcMatrix();
+  const a3 = [['Mes'].concat(mx.cols).concat(['Total'])];
+  const tot = {}; mx.cols.forEach(function(c){ tot[c]=0; });
+  mx.rows.forEach(function(r){ mx.cols.forEach(function(c){ tot[c] += r.by[c]||0; }); a3.push([r.label].concat(mx.cols.map(function(c){ return r.by[c]||0; })).concat([r.total])); });
+  a3.push(['TOTAL'].concat(mx.cols.map(function(c){ return tot[c]; })).concat([mx.rows.reduce(function(s,r){ return s+r.total; },0)]));
+  const wb = XLSX.utils.book_new();
+  const w1 = XLSX.utils.aoa_to_sheet(a1); w1['!cols'] = [{wch:26},{wch:10},{wch:18},{wch:18},{wch:18}];
+  const w2 = XLSX.utils.aoa_to_sheet(a2); w2['!cols'] = [{wch:14},{wch:22},{wch:26},{wch:50},{wch:12},{wch:18}];
+  const w3 = XLSX.utils.aoa_to_sheet(a3); w3['!cols'] = [{wch:18}].concat(mx.cols.map(function(){ return {wch:16}; })).concat([{wch:18}]);
+  XLSX.utils.book_append_sheet(wb, w1, 'Resumen del mes');
+  XLSX.utils.book_append_sheet(wb, w2, 'Detalle');
+  XLSX.utils.book_append_sheet(wb, w3, 'Próximos 12 meses');
+  XLSX.writeFile(wb, 'cheques_grupo_'+MESES_ES[gcM]+'_'+gcY+'.xlsx');
 }
 
 /* ---------- necesidad del mes (sin préstamos) ---------- */
@@ -4913,6 +5228,32 @@ function runEcExport(){
 
 /* ---------- calculadora flotante ---------- */
 const CALC_KEY = 'dyf-calc-v1';
+/* ---------- separador de miles en vivo (campos de monto y calculadora) ---------- */
+function mNum(v){ return parseFloat(String(v==null?'':v).replace(/\./g,'').replace(',','.')); }
+function mFmt(n){ if(n===''||n==null||isNaN(n)) return ''; return Number(n).toLocaleString('es-PY',{maximumFractionDigits:2}); }
+function milesFmt(str, expr){
+  let s = String(str);
+  if(!expr) s = s.replace(/[^\d,.]/g,'');
+  return s.replace(/\d[\d.]*(?:,\d*)?/g, function(tok){
+    const parts = tok.split(','), ent = parts[0].replace(/\./g,'');
+    const g = ent.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+    return parts.length>1 ? g+','+parts.slice(1).join('').replace(/\D/g,'') : g;
+  });
+}
+document.addEventListener('input', function(e){
+  const el = e.target;
+  if(!el || !el.getAttribute || !el.hasAttribute('data-miles') || el.tagName!=='INPUT') return;
+  const before = el.value, pos = el.selectionStart==null ? before.length : el.selectionStart;
+  const sig = before.slice(0,pos).replace(/\./g,'').length;
+  const out = milesFmt(before, el.getAttribute('data-miles')==='expr');
+  if(out===before) return;
+  el.value = out;
+  let c = 0, np = 0;
+  while(np<out.length && c<sig){ if(out[np]!=='.') c++; np++; }
+  while(np<out.length && out[np]==='.') np++;
+  try{ el.setSelectionRange(np,np); }catch(err){}
+}, true);
+
 let calcLines = [], calcTarget = '', calcHist = [];
 function calcNum(str){ // "1.250.000,50" -> 1250000.5
   return parseFloat(String(str).replace(/\./g,'').replace(',','.'));
@@ -5022,7 +5363,7 @@ function calcSumRender(){
   box.innerHTML = calcLines.map(function(l,i){
     return '<div class="calc-line"><select onchange="calcLines['+i+'].s=this.value;calcSave();calcSumRender()"><option value="+"'+(l.s==='+'?' selected':'')+'>+</option><option value="-"'+(l.s==='-'?' selected':'')+'>−</option></select>' +
       '<input type="text" placeholder="Concepto (ej: Cuota Ciro)" value="'+escapeHtml(l.d)+'" oninput="calcLines['+i+'].d=this.value;calcSave()">' +
-      '<input class="n" type="text" inputmode="decimal" placeholder="0" value="'+escapeHtml(l.m)+'" oninput="calcLines['+i+'].m=this.value;calcSave();calcSumTotals()">' +
+      '<input class="n" type="text" inputmode="decimal" data-miles="1" placeholder="0" value="'+escapeHtml(l.m)+'" oninput="calcLines['+i+'].m=this.value;calcSave();calcSumTotals()">' +
       '<button title="Quitar" onclick="calcLines.splice('+i+',1);calcSave();calcSumRender()">✕</button></div>';
   }).join('') || '<div style="color:var(--ink-400);font-size:12px;margin-bottom:4px;">Todavía no agregaste líneas.</div>';
   calcSumTotals();
@@ -5242,7 +5583,7 @@ function openPagoModal(pago){
   document.getElementById('p-numero').value = pc.numero;
   document.getElementById('p-concepto').value = pc.resto;
   document.getElementById('p-marca').value = pago ? (pago.marca||'') : '';
-  document.getElementById('p-monto').value = pago ? pago.monto : '';
+  document.getElementById('p-monto').value = pago ? mFmt(pago.monto) : '';
   document.getElementById('p-fecha').value = pago ? pago.fecha : '';
   document.getElementById('p-estado').value = pago ? pago.estado : 'Pendiente';
   document.getElementById('pago-overlay').classList.add('open');
@@ -5254,11 +5595,11 @@ function closePagoModal(){
 function savePago(e){
   e.preventDefault();
   const entidad = document.getElementById('p-entidad').value.trim();
-  const monto = parseFloat(document.getElementById('p-monto').value);
+  const monto = mNum(document.getElementById('p-monto').value);
   const fecha = document.getElementById('p-fecha').value;
   const faltantes = [];
   if(!entidad) faltantes.push('Proveedor / beneficiario');
-  if(isNaN(monto) || monto<=0) faltantes.push('Monto (revisá que no tenga puntos ni comas)');
+  if(isNaN(monto) || monto<=0) faltantes.push('Monto');
   if(!fecha) faltantes.push('Fecha de pago');
   if(faltantes.length>0){
     appAlert('Faltan completar estos campos antes de guardar:\n\n- ' + faltantes.join('\n- '));
@@ -6591,7 +6932,7 @@ function saveCuota(e){
    ===================================================================== */
 const SECTIONS = {
   flujo:     {icon:'💵', title:'Flujo de caja', desc:'Lo que hay que pagar cada día: cuotas de préstamos, cheques y otros pagos.', tabs:['flujo','pagos','priority']},
-  finanzas:  {icon:'🏦', title:'Finanzas', desc:'Deuda general, cheques por marca y por empresa, en qué se gasta, préstamos y costo financiero.', tabs:['deudames','gastos','loans','bank','month','stats','descuentos']},
+  finanzas:  {icon:'🏦', title:'Finanzas', desc:'Deuda general, cheques por marca y por empresa, en qué se gasta, préstamos y costo financiero.', tabs:['deudames','gastos','loans','bank','month','stats','descuentos','cheqgrupo']},
   cobranzas: {icon:'🧾', title:'Cobranzas', desc:'Seguimiento de lo que deben los clientes por vendedor y estimación de lo que se va a recaudar.', tabs:['cobranzas','cobest','cobsup']},
   inventario:{icon:'📦', title:'Inventario', desc:'Efectividad de los inventarios por marca y si se llega a la meta para el pago.', tabs:['invefec','invhist','invcfg']},
   ventas:    {icon:'📈', title:'Ventas', desc:'Sección preparada para definir juntos qué querés ver.', tabs:['ventas'], soon:true},

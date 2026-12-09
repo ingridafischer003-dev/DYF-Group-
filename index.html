@@ -607,12 +607,24 @@
         </div>
       </div>
       <p class="modal-sub" style="margin-top:-4px;">Sin préstamos. Suma lo que ya tenés cargado en el mes (cheques, cheques de grupo y otros pagos) más lo que todavía falta cargar según tu compra estimada de cada marca. <b>Falta cargar = estimado − ya cargado</b>; si ya cargaste más que el estimado, se toma lo cargado.</p>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:6px 0 10px;font-size:13px;">
+        <button class="btn-primary btn-small" onclick="pmLoadHist()">📥 Cargar reporte de cheques emitidos (para promedios)</button>
+        <button class="btn-ghost btn-small" onclick="pmClearHist()">Borrar historial</button>
+        <label>Promediar los últimos <select id="pm-base" onchange="pmSetCfg('base',this.value)" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:4px 6px;border-radius:5px;"><option value="12">12 meses</option><option value="6">6 meses</option><option value="3">3 meses</option></select> cerrados</label>
+        <label><input type="checkbox" id="pm-useprom" onchange="pmSetCfg('usarProm',this.checked)"> Usar el promedio cuando no cargué un estimado</label>
+      </div>
+      <p class="modal-sub" id="pm-hist-info" style="margin-top:0;"></p>
       <div class="stat-grid" id="pm-summary" style="margin-bottom:20px;"></div>
       <div class="section-title">Cómo queda el mes</div>
       <div class="ledger" style="margin-bottom:24px;"><table class="ltable" id="pm-tipos"></table></div>
       <div class="section-title">Compra estimada por marca</div>
-      <p class="modal-sub" style="margin-top:-4px;">Escribí cuánto estimás pagar este mes por compras de cada marca. Las marcas salen de las que ya usás en pagos y de la lista de Inventario.</p>
+      <p class="modal-sub" style="margin-top:-4px;">El promedio mensual sale de los cheques emitidos (por fecha de pago) de los últimos meses cerrados: mide lo que realmente se paga cada mes, no lo comprado. Si una marca es nueva, se promedia desde su primer mes. Podés escribir tu propio estimado y ese manda sobre el promedio.</p>
       <div class="ledger"><table class="ltable" id="pm-marcas"></table></div>
+      <div id="pm-sinmarca-box" style="display:none;margin-top:24px;">
+        <div class="section-title">Proveedores del reporte sin marca asignada</div>
+        <p class="modal-sub" style="margin-top:-4px;">No pude saber a qué marca pertenecen. Asignalos una vez (por ejemplo a una marca nueva como Alamo o Coimpex) y la app lo recuerda para los próximos reportes.</p>
+        <div class="ledger"><table class="ltable" id="pm-sinmarca"></table></div>
+      </div>
     </div>
 
     <div class="panel" id="panel-deudames">
@@ -963,6 +975,7 @@
       </div>
       <div class="field"><label>Hoja del Excel</label><select id="si-sheet" onchange="onSmartSheetChange()"></select></div>
     </div>
+    <div id="si-hist-note" style="display:none;background:var(--ink-800);border:1px solid var(--brass,#b8892b);border-radius:6px;padding:12px 16px;margin-bottom:16px;font-size:12.5px;">📊 <b>Modo historial para promedios:</b> este reporte se guarda solo como historial de compras. <b>No agrega pagos</b> ni toca el flujo de caja.</div>
     <div id="si-mida-note" style="display:none;background:var(--sage-dim);border:1px solid var(--sage);border-radius:6px;padding:12px 16px;margin-bottom:16px;font-size:12.5px;color:#1d7a4a;">
       ✓ Se detectó un reporte de cheques agrupado por cuenta bancaria (formato tipo MIDA). El banco, proveedor, N° de cheque, concepto, fecha de pago y monto se extrajeron automáticamente.
     </div>
@@ -2580,6 +2593,7 @@ function olgaApply(){
 }
 
 function triggerSmartImport(){
+  pmHistWanted = false;
   if(typeof XLSX==='undefined'){
     appAlert('No se pudo cargar el lector de Excel (revisá tu conexión a internet e intentá de nuevo).');
     return;
@@ -2623,7 +2637,7 @@ async function handleSmartPdf(file){
     document.getElementById('smart-import-subtitle').textContent = 'Informe de cheques en PDF detectado. Las páginas en blanco se ignoraron.';
     document.getElementById('smart-debug').textContent = 'PDF leído: '+rows.length+' cheque(s).';
     refreshCurrentPreview();
-    document.getElementById('smart-import-overlay').classList.add('open');
+    pmHistModal(); document.getElementById('smart-import-overlay').classList.add('open');
   }catch(err){
     console.error(err); setProformaStatus('');
     appAlert('No se pudo leer el PDF. Probá de nuevo o descargalo en Excel.');
@@ -2666,7 +2680,7 @@ function handleSmartExcelSelect(e){
       const sheetSelect = document.getElementById('si-sheet');
       sheetSelect.innerHTML = validSheetNames.map(function(n){ return '<option value="'+escapeHtml(n)+'">'+escapeHtml(n)+'</option>'; }).join('');
       onSmartSheetChange();
-      document.getElementById('smart-import-overlay').classList.add('open');
+      pmHistModal(); document.getElementById('smart-import-overlay').classList.add('open');
     }catch(err){
       console.error(err);
       appAlert('No se pudo leer el archivo. Verificá que sea un Excel (.xlsx o .xls) válido.');
@@ -2847,7 +2861,9 @@ function refreshSmartPreview(){
   if(res.omitidas.length) txt += ' · ' + res.omitidas.length + ' se omitirán (' + res.omitidas.slice(0,4).map(function(o){ return 'fila '+o.fila+': '+o.motivo; }).join(', ') + (res.omitidas.length>4?'…':'') + ')';
   document.getElementById('smart-import-count').textContent = txt;
 }
+function pmHistModal(){ const n = document.getElementById('si-hist-note'); if(n) n.style.display = pmHistWanted ? 'block' : 'none'; const b = document.querySelector('#smart-import-overlay .btn-primary[onclick="confirmSmartImport()"]'); if(b) b.textContent = pmHistWanted ? 'Guardar como historial' : 'Importar'; }
 function closeSmartImport(){
+  pmHistWanted = false;
   document.getElementById('smart-import-overlay').classList.remove('open');
 }
 function pagoDedupeKey(p){
@@ -2861,6 +2877,7 @@ function pagoDedupeKey(p){
 }
 function confirmSmartImport(){
   const tipo = document.getElementById('si-tipo').value;
+  if(pmHistWanted){ pmImportHist(tipo); return; }
   let added=0, skipped=0, duplicados=0, omitidas=[];
   const existingKeys = {};
   const existingByKey = {};
@@ -4837,38 +4854,97 @@ function pmEstOf(ym, name){
   Object.keys(o).forEach(function(n){ if(normKey(n)===k) v = Number(o[n])||0; });
   return v;
 }
-function pmMarcaNames(ym){
+function pmCfg(){ const c = comprasEst._cfg || {}; return {usarProm: c.usarProm!==false, base: c.base || '12'}; }
+function pmSetCfg(k, v){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderProyec(); return; }
+  comprasEst._cfg = Object.assign({}, comprasEst._cfg||{}); comprasEst._cfg[k] = v;
+  persistCompras(); renderProyec();
+}
+function pmKnownMarcas(){
   const seen = {}, out = [];
   const add = function(n){ n = String(n||'').trim(); if(!n) return; const k = normKey(n); if(seen[k]) return; seen[k]=1; out.push(n); };
-  (invConfig.marcas||[]).forEach(add);
-  pagos.forEach(function(p){ if(p.marca) add(p.marca); });
-  Object.keys(comprasEst[ym]||{}).forEach(add);
+  (invConfig.marcas||[]).forEach(add); add('Coimpex');
+  pagos.forEach(function(p){ if(p.tipo==='Cheque' && p.marca) add(p.marca); });
+  (comprasEst._hist||[]).forEach(function(r){ if(r.k) add(r.k); });
+  Object.keys(comprasEst._alias||{}).forEach(function(k){ if(comprasEst._alias[k]!=='__ign') add(comprasEst._alias[k]); });
   return out;
 }
+function pmMarcaNames(ym){
+  const names = pmKnownMarcas(), seen = {};
+  names.forEach(function(n){ seen[normKey(n)] = 1; });
+  Object.keys(comprasEst[ym]||{}).forEach(function(n){ if(!seen[normKey(n)]){ seen[normKey(n)] = 1; names.push(n); } });
+  return names;
+}
+function pmResolve(ent, marca, names){
+  if(marca) return marca;
+  const al = (comprasEst._alias||{})[normKey(ent||'')]; if(al) return al;
+  const ne = normKey(ent||''); let best = '';
+  const nc = ne.replace(/[^a-z0-9]/g,'');
+  names.forEach(function(n){ const k = normKey(n), kc = k.replace(/[^a-z0-9]/g,''); const ok = kc.length>=3 ? ne.indexOf(k)>=0 : (kc.length>=2 && nc.indexOf(kc)===0); if(ok && kc.length>normKey(best).replace(/[^a-z0-9]/g,'').length) best = n; });
+  return best;
+}
+function pmRecords(){
+  const names = pmKnownMarcas(), seen = {}, out = [];
+  const add = function(f, m, e, c, k, g){
+    const key = pagoDedupeKey({tipo:'Cheque', entidad:e, concepto:c||'', monto:m, fecha:f});
+    if(seen[key]) return; seen[key] = 1;
+    out.push({ym:nextBusinessDay(f).slice(0,7), m:m, e:e, marca:pmResolve(e,k,names), g:!!g || !!gcEmpresaOf(e)});
+  };
+  (comprasEst._hist||[]).forEach(function(r){ add(r.f, r.m, r.e, r.c, r.k, r.g); });
+  pagos.forEach(function(p){ if(p.tipo==='Cheque') add(p.fecha, p.monto, p.entidad, p.concepto, p.marca, false); });
+  return out;
+}
+function pmWindow(){
+  const now = new Date(), end = new Date(now.getFullYear(), now.getMonth()-1, 1), n = parseInt(pmCfg().base,10)||12;
+  const start = new Date(end.getFullYear(), end.getMonth()-(n-1), 1);
+  return {start:pmYm(start.getFullYear(), start.getMonth()), end:pmYm(end.getFullYear(), end.getMonth())};
+}
+function pmMonthsBetween(a,b){ const x = a.split('-').map(Number), y = b.split('-').map(Number); return (y[0]-x[0])*12+(y[1]-x[1])+1; }
+function pmAverages(){
+  const w = pmWindow(), by = {}, sinMarca = {}; let gFirst = '9999-99';
+  pmRecords().forEach(function(r){
+    if(r.g || r.marca==='__ign' || r.ym<w.start || r.ym>w.end) return;
+    if(r.ym<gFirst) gFirst = r.ym;
+    if(!r.marca){ const k = normKey(r.e); const o = sinMarca[k] = sinMarca[k] || {e:r.e, total:0, n:0}; o.total += r.m; o.n++; return; }
+    const k = normKey(r.marca), o = by[k] = by[k] || {total:0, first:r.ym, n:0};
+    o.total += r.m; o.n++; if(r.ym<o.first) o.first = r.ym;
+  });
+  Object.keys(by).forEach(function(k){
+    const o = by[k], from = o.first>w.start ? o.first : w.start;
+    o.meses = Math.max(1, pmMonthsBetween(from, w.end)); o.avg = o.total/o.meses; o.nueva = o.first>gFirst; o.desde = o.first;
+  });
+  return {by:by, w:w, sinMarca:Object.keys(sinMarca).map(function(k){ return sinMarca[k]; }).sort(function(a,b){ return b.total-a.total; }), hasData: gFirst!=='9999-99'};
+}
 function pmData(y,m){
-  const ym = pmYm(y,m), items = dmItems(y,m);
+  const ym = pmYm(y,m), items = dmItems(y,m), cfg = pmCfg(), av = pmAverages(), curYm = todayISOStr().slice(0,7);
   const sinPrest = items.filter(function(it){ return it.tipo!=='Prestamo'; });
   const prest = dmAgg(items.filter(function(it){ return it.tipo==='Prestamo'; }));
   const names = pmMarcaNames(ym), chq = items.filter(function(it){ return it.tipo==='Cheque'; });
   const rows = names.map(function(n){
     const k = normKey(n), cargado = chq.filter(function(it){ return normKey(it.marca||'')===k; }).reduce(function(s,it){ return s+it.monto; },0);
-    const est = pmEstOf(ym, n), falta = Math.max(0, est-cargado);
-    return {name:n, est:est, cargado:cargado, falta:falta, cons:cargado+falta};
-  });
+    const manual = pmEstOf(ym, n), a = av.by[k], avg = a ? a.avg : 0;
+    const usaProm = !(manual>0) && cfg.usarProm && ym>=curYm && avg>0;
+    const est = manual>0 ? manual : (usaProm ? avg : 0), falta = Math.max(0, est-cargado);
+    return {name:n, est:est, manual:manual, avg:avg, meses:a?a.meses:0, nueva:a?a.nueva:false, desde:a?a.desde:'', usaProm:usaProm, cargado:cargado, falta:falta, cons:cargado+falta};
+  }).filter(function(r){ return r.est>0 || r.cargado>0 || r.avg>0; }).sort(function(a,b){ return b.cons-a.cons || b.avg-a.avg; });
   const conocidos = {}; names.forEach(function(n){ conocidos[normKey(n)] = 1; });
   const sinMarca = chq.filter(function(it){ return !conocidos[normKey(it.marca||'')]; }).reduce(function(s,it){ return s+it.monto; },0);
   const faltaTot = rows.reduce(function(s,r){ return s+r.falta; },0);
   const A = function(tipo){ return dmAgg(sinPrest.filter(function(it){ return it.tipo===tipo; })); };
-  return {ym:ym, items:sinPrest, all:dmAgg(sinPrest), prest:prest, rows:rows, sinMarca:sinMarca, faltaTot:faltaTot, cheque:A('Cheque'), grupo:A('ChequeGrupo'), otro:A('Otro'),
+  return {ym:ym, items:sinPrest, all:dmAgg(sinPrest), prest:prest, rows:rows, sinMarca:sinMarca, faltaTot:faltaTot, cheque:A('Cheque'), grupo:A('ChequeGrupo'), otro:A('Otro'), av:av,
     proyectado: dmAgg(sinPrest).total + faltaTot, pendProy: dmAgg(sinPrest).pendiente + faltaTot};
 }
+let pmUnassigned = [];
 function renderProyec(){
   document.getElementById('pm-month-label').textContent = MESES_ES[pmM]+' '+pmY;
-  const d = pmData(pmY, pmM), editable = canEditKey('comprasEst');
+  const d = pmData(pmY, pmM), editable = canEditKey('comprasEst'), cfg = pmCfg();
   pmNames = d.rows.map(function(r){ return r.name; });
+  document.getElementById('pm-base').value = cfg.base; document.getElementById('pm-useprom').checked = cfg.usarProm;
+  const hist = comprasEst._hist || [], hf = hist.map(function(r){ return r.f; }).sort();
+  document.getElementById('pm-hist-info').textContent = hist.length ? 'Historial cargado: '+hist.length+' cheques ('+fmtDMY(hf[0])+' a '+fmtDMY(hf[hf.length-1])+'). Promedio sobre '+MESES_ES[parseInt(d.av.w.start.slice(5),10)-1]+' '+d.av.w.start.slice(0,4)+' – '+MESES_ES[parseInt(d.av.w.end.slice(5),10)-1]+' '+d.av.w.end.slice(0,4)+'.' : 'Todavía no cargaste el reporte del año. Mientras tanto el promedio se arma solo con los cheques que ya están en Pagos.';
   document.getElementById('pm-summary').innerHTML =
     '<div class="stat"><div class="stat-label">Ya cargado (sin préstamos)</div><div class="stat-value">'+money(d.all.total)+'</div><div class="stat-sub">'+d.all.n+' obligación(es) · pendiente '+money(d.all.pendiente)+'</div></div>' +
-    '<div class="stat"><div class="stat-label">Compras estimadas por cargar</div><div class="stat-value">'+money(d.faltaTot)+'</div><div class="stat-sub">Según el estimado por marca</div></div>' +
+    '<div class="stat"><div class="stat-label">Compras estimadas por cargar</div><div class="stat-value">'+money(d.faltaTot)+'</div><div class="stat-sub">Estimado manual o promedio por marca</div></div>' +
     '<div class="stat alert"><div class="stat-label">Total proyectado del mes</div><div class="stat-value">'+money(d.proyectado)+'</div><div class="stat-sub">Sin préstamos · pendiente de pago '+money(d.pendProy)+'</div></div>' +
     '<div class="stat"><div class="stat-label">Cuotas de préstamos (no incluidas)</div><div class="stat-value">'+money(d.prest.total)+'</div><div class="stat-sub">Con préstamos: '+money(d.proyectado+d.prest.total)+'</div></div>';
   const row = function(l,a){ return '<tr><td>'+l+'</td><td class="mono">'+a.n+'</td><td class="mono">'+money(a.total)+'</td><td class="mono">'+money(a.pagado)+'</td><td class="mono">'+money(a.pendiente)+'</td></tr>'; };
@@ -4877,13 +4953,63 @@ function renderProyec(){
     '<tr class="total-row"><td>Subtotal ya cargado</td><td class="mono">'+d.all.n+'</td><td class="mono">'+money(d.all.total)+'</td><td class="mono">'+money(d.all.pagado)+'</td><td class="mono">'+money(d.all.pendiente)+'</td></tr>' +
     '<tr><td>+ Compras estimadas por cargar (por marca)</td><td class="mono">—</td><td class="mono">'+money(d.faltaTot)+'</td><td class="mono">—</td><td class="mono">'+money(d.faltaTot)+'</td></tr>' +
     '<tr class="total-row"><td>TOTAL PROYECTADO DEL MES (sin préstamos)</td><td class="mono"></td><td class="mono">'+money(d.proyectado)+'</td><td class="mono">'+money(d.all.pagado)+'</td><td class="mono">'+money(d.pendProy)+'</td></tr>';
-  document.getElementById('pm-marcas').innerHTML = '<tr><th>Marca</th><th class="mono">Compra estimada</th><th class="mono">Ya cargado</th><th class="mono">Falta cargar</th><th class="mono">Total considerado</th></tr>' +
+  document.getElementById('pm-marcas').innerHTML = '<tr><th>Marca</th><th class="mono">Promedio mensual</th><th class="mono">Compra estimada</th><th class="mono">Ya cargado</th><th class="mono">Falta cargar</th><th class="mono">Total considerado</th></tr>' +
     d.rows.map(function(r,i){
-      return '<tr><td>'+escapeHtml(r.name)+'</td><td class="mono"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" '+(editable?'':'readonly ')+'value="'+(r.est?mFmt(r.est):'')+'" placeholder="0" onchange="pmSetEst('+i+',this.value)" style="width:150px;text-align:right;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;"></td>' +
+      const nota = r.avg>0 ? '<div class="modal-sub" style="margin:0;">'+r.meses+' mes'+(r.meses===1?'':'es')+(r.nueva?' · marca nueva desde '+MESES_ES[parseInt(r.desde.slice(5),10)-1].slice(0,3)+' '+r.desde.slice(0,4):'')+'</div>' : '';
+      return '<tr><td>'+escapeHtml(r.name)+(r.nueva?' <span class="pill">nueva</span>':'')+'</td><td class="mono">'+(r.avg>0?money(r.avg):'—')+nota+'</td>' +
+        '<td class="mono"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" '+(editable?'':'readonly ')+'value="'+(r.manual?mFmt(r.manual):'')+'" placeholder="'+(r.usaProm?mFmt(Math.round(r.avg)):'0')+'" onchange="pmSetEst('+i+',this.value)" style="width:150px;text-align:right;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;">'+(r.usaProm?'<div class="modal-sub" style="margin:0;">usando el promedio</div>':'')+'</td>' +
         '<td class="mono">'+(r.cargado?money(r.cargado):'—')+'</td><td class="mono">'+(r.falta?money(r.falta):'—')+'</td><td class="mono">'+(r.cons?money(r.cons):'—')+'</td></tr>';
     }).join('') +
-    (d.sinMarca>0 ? '<tr><td>Otros cheques a proveedores (marca no listada)</td><td class="mono">—</td><td class="mono">'+money(d.sinMarca)+'</td><td class="mono">—</td><td class="mono">'+money(d.sinMarca)+'</td></tr>' : '') +
-    '<tr class="total-row"><td>Total compras</td><td class="mono">'+money(d.rows.reduce(function(s,r){ return s+r.est; },0))+'</td><td class="mono">'+money(d.cheque.total)+'</td><td class="mono">'+money(d.faltaTot)+'</td><td class="mono">'+money(d.cheque.total+d.faltaTot)+'</td></tr>';
+    (d.sinMarca>0 ? '<tr><td>Otros cheques a proveedores (marca no listada)</td><td class="mono">—</td><td class="mono">—</td><td class="mono">'+money(d.sinMarca)+'</td><td class="mono">—</td><td class="mono">'+money(d.sinMarca)+'</td></tr>' : '') +
+    '<tr class="total-row"><td>Total compras</td><td class="mono">'+money(d.rows.reduce(function(s,r){ return s+r.avg; },0))+'</td><td class="mono">'+money(d.rows.reduce(function(s,r){ return s+r.est; },0))+'</td><td class="mono">'+money(d.cheque.total)+'</td><td class="mono">'+money(d.faltaTot)+'</td><td class="mono">'+money(d.cheque.total+d.faltaTot)+'</td></tr>';
+  pmUnassigned = d.av.sinMarca.slice(0,25);
+  const nm = pmKnownMarcas();
+  document.getElementById('pm-sinmarca-box').style.display = pmUnassigned.length ? 'block' : 'none';
+  document.getElementById('pm-sinmarca').innerHTML = '<tr><th>Proveedor (en el reporte)</th><th class="mono">Cheques</th><th class="mono">Total del período</th><th>Asignar a la marca</th></tr>' +
+    pmUnassigned.map(function(u,i){
+      return '<tr><td>'+escapeHtml(u.e)+'</td><td class="mono">'+u.n+'</td><td class="mono">'+money(u.total)+'</td><td><select '+(editable?'':'disabled ')+'onchange="pmAssign('+i+',this.value)" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;"><option value="">— elegir —</option>'+nm.map(function(n){ return '<option value="'+escapeHtml(n)+'">'+escapeHtml(n)+'</option>'; }).join('')+'<option value="__new">➕ Marca nueva…</option><option value="__ign">🚫 No es compra de marca (ignorar)</option></select></td></tr>';
+    }).join('');
+}
+function pmAssign(i, val){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderProyec(); return; }
+  const u = pmUnassigned[i]; if(!u || !val) return;
+  let marca = val;
+  if(val==='__new'){ marca = (prompt('Nombre de la marca nueva (ej: Alamo, Coimpex):','')||'').trim(); if(!marca){ renderProyec(); return; } }
+  comprasEst._alias = comprasEst._alias || {}; comprasEst._alias[normKey(u.e)] = marca;
+  persistCompras(); renderProyec();
+}
+let pmHistWanted = false;
+function pmLoadHist(){
+  if(!needFlag('importar','importar archivos')) return; if(!canEditKey('comprasEst')) return denyEdit();
+  if(typeof XLSX==='undefined'){ appAlert('No se pudo cargar el lector de Excel (revisá tu conexión a internet e intentá de nuevo).'); return; }
+  pmHistWanted = true; document.getElementById('smart-import-input').click();
+}
+function pmClearHist(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  if(!(comprasEst._hist||[]).length){ appAlert('No hay historial cargado.'); return; }
+  appConfirm('¿Borrar el historial del reporte? (No toca tus pagos. Las asignaciones de proveedor a marca se mantienen.)', function(){ delete comprasEst._hist; persistCompras(); renderProyec(); });
+}
+/* guarda el reporte de cheques solo como historial para los promedios (no crea pagos) */
+function pmImportHist(tipo){
+  const recs = [];
+  if(smartModeIsMida){
+    midaParsedRows.forEach(function(r){
+      if(!r.proveedor || !r.monto || r.monto<=0 || !r.fecha) return;
+      const cp = []; if(r.banco) cp.push('Banco: '+r.banco); if(r.cheque) cp.push('Cheque N° '+r.cheque); if(r.concepto) cp.push(r.concepto);
+      recs.push({f:r.fecha, m:r.monto, e:r.proveedor, c:cp.join(' · '), k:r.marca||'', g:tipo==='ChequeGrupo'});
+    });
+  }else{
+    buildPagosFromRows(smartRows, smartRowNums, smartCols(), tipo).pagos.forEach(function(it){ const x = it.reg; recs.push({f:x.fecha, m:x.monto, e:x.entidad, c:x.concepto, k:x.marca||'', g:tipo==='ChequeGrupo'}); });
+  }
+  const have = {}; (comprasEst._hist||[]).forEach(function(r){ have[pagoDedupeKey({tipo:'Cheque', entidad:r.e, concepto:r.c||'', monto:r.m, fecha:r.f})] = 1; });
+  let add = 0, dup = 0, tot = 0, grp = 0; comprasEst._hist = comprasEst._hist || [];
+  recs.forEach(function(r){
+    const k = pagoDedupeKey({tipo:'Cheque', entidad:r.e, concepto:r.c, monto:r.m, fecha:r.f});
+    if(have[k]){ dup++; return; } have[k] = 1; comprasEst._hist.push(r); add++; tot += r.m; if(r.g || gcEmpresaOf(r.e)) grp++;
+  });
+  pmHistWanted = false; persistCompras(); closeSmartImport();
+  if(activeTab==='proyec') renderProyec();
+  appAlert('Historial guardado: '+add+' cheque(s) por '+money(tot)+'.'+(dup?'\n'+dup+' ya estaban y se omitieron.':'')+(grp?'\n'+grp+' son de empresas del grupo y no entran en el promedio de marcas.':'')+'\nNo se agregó nada a Pagos ni al flujo de caja.');
 }
 function pmSetEst(i, val){
   if(!canEditKey('comprasEst')){ denyEdit(); renderProyec(); return; }
@@ -4925,15 +5051,15 @@ function pmExport(){
     ['+ Compras estimadas por cargar (por marca)','',d.faltaTot,'',d.faltaTot],
     ['TOTAL PROYECTADO DEL MES','',d.proyectado,d.all.pagado,d.pendProy],[],
     ['Cuotas de préstamos del mes (no incluidas)',d.prest.n,d.prest.total,d.prest.pagado,d.prest.pendiente]];
-  const a2 = [['Marca','Compra estimada','Ya cargado','Falta cargar','Total considerado']];
-  d.rows.forEach(function(r){ a2.push([r.name,r.est,r.cargado,r.falta,r.cons]); });
-  if(d.sinMarca>0) a2.push(['Otros cheques (marca no listada)',0,d.sinMarca,0,d.sinMarca]);
-  a2.push(['TOTAL',d.rows.reduce(function(s,r){ return s+r.est; },0),d.cheque.total,d.faltaTot,d.cheque.total+d.faltaTot]);
+  const a2 = [['Marca','Promedio mensual','Meses promediados','Compra estimada','Origen del estimado','Ya cargado','Falta cargar','Total considerado']];
+  d.rows.forEach(function(r){ a2.push([r.name,Math.round(r.avg),r.meses,r.est,r.manual>0?'Manual':(r.usaProm?'Promedio':''),r.cargado,r.falta,r.cons]); });
+  if(d.sinMarca>0) a2.push(['Otros cheques (marca no listada)','','',0,'',d.sinMarca,0,d.sinMarca]);
+  a2.push(['TOTAL',Math.round(d.rows.reduce(function(s,r){ return s+r.avg; },0)),'',d.rows.reduce(function(s,r){ return s+r.est; },0),'',d.cheque.total,d.faltaTot,d.cheque.total+d.faltaTot]);
   const a3 = [['Fecha de pago','Tipo','Entidad','Marca','Detalle','Estado','Monto']];
   d.items.slice().sort(function(a,b){ return a.eff.localeCompare(b.eff); }).forEach(function(it){ a3.push([formatDate(it.eff), it.tipo==='ChequeGrupo'?'Cheque de grupo':(it.tipo==='Cheque'?'Cheque proveedor':'Otro pago'), it.entidad, it.marca||'', it.detalle, it.pagado?'Pagado':'Pendiente', it.monto]); });
   const wb = XLSX.utils.book_new();
   const w1 = XLSX.utils.aoa_to_sheet(a1); w1['!cols'] = [{wch:44},{wch:10},{wch:18},{wch:18},{wch:18}];
-  const w2 = XLSX.utils.aoa_to_sheet(a2); w2['!cols'] = [{wch:34},{wch:18},{wch:18},{wch:18},{wch:18}];
+  const w2 = XLSX.utils.aoa_to_sheet(a2); w2['!cols'] = [{wch:34},{wch:18},{wch:12},{wch:18},{wch:16},{wch:18},{wch:18},{wch:18}];
   const w3 = XLSX.utils.aoa_to_sheet(a3); w3['!cols'] = [{wch:14},{wch:18},{wch:26},{wch:16},{wch:50},{wch:12},{wch:18}];
   XLSX.utils.book_append_sheet(wb, w1, 'Resumen'); XLSX.utils.book_append_sheet(wb, w2, 'Por marca'); XLSX.utils.book_append_sheet(wb, w3, 'Obligaciones cargadas');
   XLSX.writeFile(wb, 'obligaciones_con_estimados_'+MESES_ES[pmM]+'_'+pmY+'.xlsx');

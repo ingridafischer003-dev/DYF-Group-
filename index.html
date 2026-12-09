@@ -415,6 +415,7 @@
       <button class="tab-btn" data-tab="stats" onclick="switchTab('stats')">Estadísticas</button>
       <button class="tab-btn" data-tab="descuentos" onclick="switchTab('descuentos')">Descuentos de cheques</button>
       <button class="tab-btn" data-tab="cheqgrupo" onclick="switchTab('cheqgrupo')">Cheques de grupo por mes</button>
+      <button class="tab-btn" data-tab="proyec" onclick="switchTab('proyec')">Mes con compras estimadas</button>
       <button class="tab-btn" data-tab="cobranzas" onclick="switchTab('cobranzas')">Cobranzas</button>
       <button class="tab-btn" data-tab="cobest" onclick="switchTab('cobest')">Estimación de ingresos</button>
       <button class="tab-btn" data-tab="cobsup" onclick="switchTab('cobsup')">Supervisores</button>
@@ -590,6 +591,28 @@
         <select id="gc-sel" onchange="gcSel=this.value;renderCheqGrupo()" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:6px 8px;border-radius:5px;"></select>
       </div>
       <div class="ledger"><table class="ltable" id="gc-det"></table></div>
+    </div>
+
+    <div class="panel" id="panel-proyec">
+      <div class="toolbar">
+        <h2>Obligaciones del mes con compras estimadas</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn-ghost btn-small" onclick="pmShift(-1)">‹ Mes anterior</button>
+          <span class="pill" id="pm-month-label" style="min-width:150px;text-align:center;"></span>
+          <button class="btn-ghost btn-small" onclick="pmShift(1)">Mes siguiente ›</button>
+          <button class="btn-ghost btn-small" onclick="pmThisMonth()">Este mes</button>
+          <button class="btn-ghost btn-small" onclick="pmCopyPrev()">Copiar estimados del mes anterior</button>
+          <button class="btn-ghost btn-small" onclick="pmCopy()">Copiar resumen</button>
+          <button class="btn-primary btn-small" onclick="pmExport()">⬇ Descargar Excel</button>
+        </div>
+      </div>
+      <p class="modal-sub" style="margin-top:-4px;">Sin préstamos. Suma lo que ya tenés cargado en el mes (cheques, cheques de grupo y otros pagos) más lo que todavía falta cargar según tu compra estimada de cada marca. <b>Falta cargar = estimado − ya cargado</b>; si ya cargaste más que el estimado, se toma lo cargado.</p>
+      <div class="stat-grid" id="pm-summary" style="margin-bottom:20px;"></div>
+      <div class="section-title">Cómo queda el mes</div>
+      <div class="ledger" style="margin-bottom:24px;"><table class="ltable" id="pm-tipos"></table></div>
+      <div class="section-title">Compra estimada por marca</div>
+      <p class="modal-sub" style="margin-top:-4px;">Escribí cuánto estimás pagar este mes por compras de cada marca. Las marcas salen de las que ya usás en pagos y de la lista de Inventario.</p>
+      <div class="ledger"><table class="ltable" id="pm-marcas"></table></div>
     </div>
 
     <div class="panel" id="panel-deudames">
@@ -1611,6 +1634,7 @@ const INCOME_KEY = 'dyf-incomes-v1';
 const PAGOS_KEY = 'dyf-pagos-v1';
 const FIJOS_KEY = PAGOS_KEY.replace('pagos','fijos');
 const DESC_KEY = PAGOS_KEY.replace('pagos','descuentos');
+const COMPRAS_KEY = PAGOS_KEY.replace('pagos','comprasest');
 const BACKUP_DATE_KEY = 'dyf-lastbackup-v1';
 const COBRANZAS_KEY = 'dyf-cobranzas-v1';
 const COBPARAMS_KEY = 'dyf-cobparams-v1';
@@ -1633,6 +1657,7 @@ let inventarios = [];
 const INV_MARCAS_DEF = ['Nestlé','Roger','Módiga','MG','Vertex','D&F','Alamo'];
 let fijos = [];
 let descuentos = {lineas:[], items:[]};
+let comprasEst = {};
 let invConfig = {meta:80, positivo:'total', ignorarCero:false, marcas:INV_MARCAS_DEF.slice()};
 function normalizeCobConfig(o){
   const c = {sups:[], asg:{}, excl:{}, names:{}, cliExcl:{}, link:true, repHasta:''};
@@ -1731,6 +1756,7 @@ function loadLoans(){
   try{ const rawIc = localStorage.getItem(INVCFG_KEY); invConfig = normalizeInvConfig(rawIc ? JSON.parse(rawIc) : null); }catch(e){ invConfig = normalizeInvConfig(null); }
   try{ const rawFj = localStorage.getItem(FIJOS_KEY); fijos = rawFj ? JSON.parse(rawFj) : []; if(!Array.isArray(fijos)) fijos = []; }catch(e){ fijos = []; }
   try{ const rawDc = localStorage.getItem(DESC_KEY); descuentos = normDesc(rawDc ? JSON.parse(rawDc) : null); }catch(e){ descuentos = normDesc(null); }
+  try{ const rawCe = localStorage.getItem(COMPRAS_KEY); comprasEst = normCompras(rawCe ? JSON.parse(rawCe) : null); }catch(e){ comprasEst = {}; }
   if(repairDuplicateCuotaIds()) persist();
   if(repairDuplicatePagoIds()) persistPagos();
   bootAuth();
@@ -1809,6 +1835,7 @@ async function initSyncFromSavedConfig(){
       applyRemoteUsers(remote);
       if(Array.isArray(remote.inventarios)){ inventarios = remote.inventarios; try{ localStorage.setItem(INV_KEY, JSON.stringify(inventarios)); }catch(e){} }
       if(Array.isArray(remote.fijos)){ fijos = remote.fijos; try{ localStorage.setItem(FIJOS_KEY, JSON.stringify(fijos)); }catch(e){} }
+      if(remote.comprasEst && typeof remote.comprasEst==='object'){ comprasEst = normCompras(remote.comprasEst); try{ localStorage.setItem(COMPRAS_KEY, JSON.stringify(comprasEst)); }catch(e){} }
       if(remote.descuentos && typeof remote.descuentos==='object'){ descuentos = normDesc(remote.descuentos); try{ localStorage.setItem(DESC_KEY, JSON.stringify(descuentos)); }catch(e){} }
       if(remote.invConfig && typeof remote.invConfig==='object'){ invConfig = normalizeInvConfig(remote.invConfig); try{ localStorage.setItem(INVCFG_KEY, JSON.stringify(invConfig)); }catch(e){} }
       try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(loans)); }catch(e){}
@@ -1826,7 +1853,7 @@ async function initSyncFromSavedConfig(){
   }
 }
 async function buildPushPayload(){
-  const local = { loans: loans, incomes: incomes, pagos: pagos, cobranzas: cobranzas, cobConfig: cobConfig, inventarios: inventarios, invConfig: invConfig, fijos: fijos, descuentos: descuentos };
+  const local = { loans: loans, incomes: incomes, pagos: pagos, cobranzas: cobranzas, cobConfig: cobConfig, inventarios: inventarios, invConfig: invConfig, fijos: fijos, descuentos: descuentos, comprasEst: comprasEst };
   const remote = await pullFromSupabase();
   if(remote===false) return null;   // no se pudo leer la nube: no pisar nada
   if(appUsers.length===0){
@@ -1889,6 +1916,7 @@ function subscribeRealtime(){
         applyRemoteUsers(payload.new.data);
         if(Array.isArray(payload.new.data.inventarios)){ inventarios = payload.new.data.inventarios; try{ localStorage.setItem(INV_KEY, JSON.stringify(inventarios)); }catch(e){} }
         if(Array.isArray(payload.new.data.fijos)){ fijos = payload.new.data.fijos; try{ localStorage.setItem(FIJOS_KEY, JSON.stringify(fijos)); }catch(e){} }
+        if(payload.new.data.comprasEst && typeof payload.new.data.comprasEst==='object'){ comprasEst = normCompras(payload.new.data.comprasEst); try{ localStorage.setItem(COMPRAS_KEY, JSON.stringify(comprasEst)); }catch(e){} }
         if(payload.new.data.descuentos && typeof payload.new.data.descuentos==='object'){ descuentos = normDesc(payload.new.data.descuentos); try{ localStorage.setItem(DESC_KEY, JSON.stringify(descuentos)); }catch(e){} }
         if(payload.new.data.invConfig && typeof payload.new.data.invConfig==='object'){ invConfig = normalizeInvConfig(payload.new.data.invConfig); try{ localStorage.setItem(INVCFG_KEY, JSON.stringify(invConfig)); }catch(e){} }
         try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(loans)); }catch(e){}
@@ -2003,7 +2031,7 @@ function persist(){
   pushToSupabase();
 }
 function exportBackup(){
-  const payload = {loans:loans, incomes:incomes, pagos:pagos, cobranzas:cobranzas, cobConfig:cobConfig, inventarios:inventarios, invConfig:invConfig, fijos:fijos, descuentos:descuentos};
+  const payload = {loans:loans, incomes:incomes, pagos:pagos, cobranzas:cobranzas, cobConfig:cobConfig, inventarios:inventarios, invConfig:invConfig, fijos:fijos, descuentos:descuentos, comprasEst:comprasEst};
   const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2026,7 +2054,7 @@ function importBackup(e){
   reader.onload = function(ev){
     try{
       const data = JSON.parse(ev.target.result);
-      let newLoans, newIncomes, newPagos, newCobranzas = null, newCobConfig = null, newInv = null, newInvCfg = null, newFijos = null, newDesc = null;
+      let newLoans, newIncomes, newPagos, newCobranzas = null, newCobConfig = null, newInv = null, newInvCfg = null, newFijos = null, newDesc = null, newCe = null;
       if(Array.isArray(data)){
         // formato viejo: solo el array de préstamos
         newLoans = data; newIncomes = {}; newPagos = [];
@@ -2038,6 +2066,7 @@ function importBackup(e){
         if(data.invConfig && typeof data.invConfig==='object') newInvCfg = data.invConfig;
         if(Array.isArray(data.fijos)) newFijos = data.fijos;
         if(data.descuentos && typeof data.descuentos==='object') newDesc = normDesc(data.descuentos);
+        if(data.comprasEst && typeof data.comprasEst==='object') newCe = normCompras(data.comprasEst);
       }else{
         throw new Error('Formato inválido');
       }
@@ -2049,6 +2078,7 @@ function importBackup(e){
         if(newInvCfg) invConfig = normalizeInvConfig(newInvCfg);
         if(newFijos){ fijos = newFijos; persistFijos(); }
         if(newDesc){ descuentos = newDesc; persistDesc(); }
+        if(newCe){ comprasEst = newCe; persistCompras(); }
         persist(); persistInv(); persistInvConfig(); persistIncomes(); persistPagos(); persistCobranzas(); persistCobConfig();
         renderAll();
         appAlert('Copia de seguridad importada correctamente.');
@@ -3170,6 +3200,7 @@ function renderActivePanel(){
   else if(activeTab==='stats') renderStatsTab();
   else if(activeTab==='descuentos') renderDescuentos();
   else if(activeTab==='cheqgrupo') renderCheqGrupo();
+  else if(activeTab==='proyec') renderProyec();
   else if(activeTab==='deudames') renderDeudaMesTab();
   else if(activeTab==='gastos') renderGastosTab();
   else if(activeTab==='cobranzas') renderCobranzasTab();
@@ -4787,6 +4818,125 @@ function gcExport(){
   XLSX.utils.book_append_sheet(wb, w2, 'Detalle');
   XLSX.utils.book_append_sheet(wb, w3, 'Próximos 12 meses');
   XLSX.writeFile(wb, 'cheques_grupo_'+MESES_ES[gcM]+'_'+gcY+'.xlsx');
+}
+
+/* ---------- obligaciones del mes con compras estimadas por marca ---------- */
+function normCompras(o){ return (o && typeof o==='object' && !Array.isArray(o)) ? o : {}; }
+function persistCompras(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  try{ localStorage.setItem(COMPRAS_KEY, JSON.stringify(comprasEst)); }catch(e){ console.error('No se pudo guardar compras estimadas', e); }
+  pushToSupabase();
+}
+let pmY = new Date().getFullYear(), pmM = new Date().getMonth(), pmNames = [];
+function pmYm(y,m){ return y+'-'+String(m+1).padStart(2,'0'); }
+function pmShift(d){ const n = new Date(pmY, pmM+d, 1); pmY = n.getFullYear(); pmM = n.getMonth(); renderProyec(); }
+function pmThisMonth(){ pmY = new Date().getFullYear(); pmM = new Date().getMonth(); renderProyec(); }
+function pmEstOf(ym, name){
+  const o = comprasEst[ym]; if(!o) return 0;
+  const k = normKey(name); let v = 0;
+  Object.keys(o).forEach(function(n){ if(normKey(n)===k) v = Number(o[n])||0; });
+  return v;
+}
+function pmMarcaNames(ym){
+  const seen = {}, out = [];
+  const add = function(n){ n = String(n||'').trim(); if(!n) return; const k = normKey(n); if(seen[k]) return; seen[k]=1; out.push(n); };
+  (invConfig.marcas||[]).forEach(add);
+  pagos.forEach(function(p){ if(p.marca) add(p.marca); });
+  Object.keys(comprasEst[ym]||{}).forEach(add);
+  return out;
+}
+function pmData(y,m){
+  const ym = pmYm(y,m), items = dmItems(y,m);
+  const sinPrest = items.filter(function(it){ return it.tipo!=='Prestamo'; });
+  const prest = dmAgg(items.filter(function(it){ return it.tipo==='Prestamo'; }));
+  const names = pmMarcaNames(ym), chq = items.filter(function(it){ return it.tipo==='Cheque'; });
+  const rows = names.map(function(n){
+    const k = normKey(n), cargado = chq.filter(function(it){ return normKey(it.marca||'')===k; }).reduce(function(s,it){ return s+it.monto; },0);
+    const est = pmEstOf(ym, n), falta = Math.max(0, est-cargado);
+    return {name:n, est:est, cargado:cargado, falta:falta, cons:cargado+falta};
+  });
+  const conocidos = {}; names.forEach(function(n){ conocidos[normKey(n)] = 1; });
+  const sinMarca = chq.filter(function(it){ return !conocidos[normKey(it.marca||'')]; }).reduce(function(s,it){ return s+it.monto; },0);
+  const faltaTot = rows.reduce(function(s,r){ return s+r.falta; },0);
+  const A = function(tipo){ return dmAgg(sinPrest.filter(function(it){ return it.tipo===tipo; })); };
+  return {ym:ym, items:sinPrest, all:dmAgg(sinPrest), prest:prest, rows:rows, sinMarca:sinMarca, faltaTot:faltaTot, cheque:A('Cheque'), grupo:A('ChequeGrupo'), otro:A('Otro'),
+    proyectado: dmAgg(sinPrest).total + faltaTot, pendProy: dmAgg(sinPrest).pendiente + faltaTot};
+}
+function renderProyec(){
+  document.getElementById('pm-month-label').textContent = MESES_ES[pmM]+' '+pmY;
+  const d = pmData(pmY, pmM), editable = canEditKey('comprasEst');
+  pmNames = d.rows.map(function(r){ return r.name; });
+  document.getElementById('pm-summary').innerHTML =
+    '<div class="stat"><div class="stat-label">Ya cargado (sin préstamos)</div><div class="stat-value">'+money(d.all.total)+'</div><div class="stat-sub">'+d.all.n+' obligación(es) · pendiente '+money(d.all.pendiente)+'</div></div>' +
+    '<div class="stat"><div class="stat-label">Compras estimadas por cargar</div><div class="stat-value">'+money(d.faltaTot)+'</div><div class="stat-sub">Según el estimado por marca</div></div>' +
+    '<div class="stat alert"><div class="stat-label">Total proyectado del mes</div><div class="stat-value">'+money(d.proyectado)+'</div><div class="stat-sub">Sin préstamos · pendiente de pago '+money(d.pendProy)+'</div></div>' +
+    '<div class="stat"><div class="stat-label">Cuotas de préstamos (no incluidas)</div><div class="stat-value">'+money(d.prest.total)+'</div><div class="stat-sub">Con préstamos: '+money(d.proyectado+d.prest.total)+'</div></div>';
+  const row = function(l,a){ return '<tr><td>'+l+'</td><td class="mono">'+a.n+'</td><td class="mono">'+money(a.total)+'</td><td class="mono">'+money(a.pagado)+'</td><td class="mono">'+money(a.pendiente)+'</td></tr>'; };
+  document.getElementById('pm-tipos').innerHTML = '<tr><th>Concepto</th><th class="mono">Cantidad</th><th class="mono">Total</th><th class="mono">Ya pagado</th><th class="mono">Pendiente</th></tr>' +
+    row('Cheques a proveedores (cargados)', d.cheque) + row('Cheques a empresas del grupo (cargados)', d.grupo) + row('Otros pagos (cargados)', d.otro) +
+    '<tr class="total-row"><td>Subtotal ya cargado</td><td class="mono">'+d.all.n+'</td><td class="mono">'+money(d.all.total)+'</td><td class="mono">'+money(d.all.pagado)+'</td><td class="mono">'+money(d.all.pendiente)+'</td></tr>' +
+    '<tr><td>+ Compras estimadas por cargar (por marca)</td><td class="mono">—</td><td class="mono">'+money(d.faltaTot)+'</td><td class="mono">—</td><td class="mono">'+money(d.faltaTot)+'</td></tr>' +
+    '<tr class="total-row"><td>TOTAL PROYECTADO DEL MES (sin préstamos)</td><td class="mono"></td><td class="mono">'+money(d.proyectado)+'</td><td class="mono">'+money(d.all.pagado)+'</td><td class="mono">'+money(d.pendProy)+'</td></tr>';
+  document.getElementById('pm-marcas').innerHTML = '<tr><th>Marca</th><th class="mono">Compra estimada</th><th class="mono">Ya cargado</th><th class="mono">Falta cargar</th><th class="mono">Total considerado</th></tr>' +
+    d.rows.map(function(r,i){
+      return '<tr><td>'+escapeHtml(r.name)+'</td><td class="mono"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" '+(editable?'':'readonly ')+'value="'+(r.est?mFmt(r.est):'')+'" placeholder="0" onchange="pmSetEst('+i+',this.value)" style="width:150px;text-align:right;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;"></td>' +
+        '<td class="mono">'+(r.cargado?money(r.cargado):'—')+'</td><td class="mono">'+(r.falta?money(r.falta):'—')+'</td><td class="mono">'+(r.cons?money(r.cons):'—')+'</td></tr>';
+    }).join('') +
+    (d.sinMarca>0 ? '<tr><td>Otros cheques a proveedores (marca no listada)</td><td class="mono">—</td><td class="mono">'+money(d.sinMarca)+'</td><td class="mono">—</td><td class="mono">'+money(d.sinMarca)+'</td></tr>' : '') +
+    '<tr class="total-row"><td>Total compras</td><td class="mono">'+money(d.rows.reduce(function(s,r){ return s+r.est; },0))+'</td><td class="mono">'+money(d.cheque.total)+'</td><td class="mono">'+money(d.faltaTot)+'</td><td class="mono">'+money(d.cheque.total+d.faltaTot)+'</td></tr>';
+}
+function pmSetEst(i, val){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderProyec(); return; }
+  const name = pmNames[i]; if(name==null) return;
+  const ym = pmYm(pmY,pmM), v = mNum(val);
+  comprasEst[ym] = comprasEst[ym] || {};
+  Object.keys(comprasEst[ym]).forEach(function(n){ if(normKey(n)===normKey(name)) delete comprasEst[ym][n]; });
+  if(v>0) comprasEst[ym][name] = v;
+  if(!Object.keys(comprasEst[ym]).length) delete comprasEst[ym];
+  persistCompras(); renderProyec();
+}
+function pmCopyPrev(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  const p = new Date(pmY, pmM-1, 1), pym = pmYm(p.getFullYear(), p.getMonth()), ym = pmYm(pmY,pmM);
+  const src = comprasEst[pym];
+  if(!src || !Object.keys(src).length){ appAlert('El mes anterior no tiene estimados cargados.'); return; }
+  let n = 0; comprasEst[ym] = comprasEst[ym] || {};
+  Object.keys(src).forEach(function(name){ if(!pmEstOf(ym,name)){ comprasEst[ym][name] = src[name]; n++; } });
+  persistCompras(); renderProyec();
+  appAlert(n ? 'Listo: copié '+n+' estimado(s) del mes anterior. Los que ya tenías cargados quedaron como estaban.' : 'No había nada para copiar: todas las marcas ya tienen estimado en este mes.');
+}
+function pmCopy(){
+  const d = pmData(pmY, pmM);
+  let t = 'Obligaciones de '+MESES_ES[pmM]+' '+pmY+' (sin préstamos)\n' +
+    'Ya cargado: '+money(d.all.total)+'\n' +
+    d.rows.filter(function(r){ return r.est>0; }).map(function(r){ return ' · '+r.name+': estimado '+money(r.est)+' / cargado '+money(r.cargado)+' / falta '+money(r.falta); }).join('\n') +
+    '\nCompras estimadas por cargar: '+money(d.faltaTot)+'\nTOTAL PROYECTADO: '+money(d.proyectado);
+  const ok = function(){ appAlert('Resumen copiado. Ya podés pegarlo en un mensaje.'); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function(){ prompt('Copiá el resumen:', t); }); else prompt('Copiá el resumen:', t);
+}
+function pmExport(){
+  if(typeof XLSX==='undefined'){ appAlert('Para armar el Excel hace falta conexión a internet (se carga una librería). Conectate y probá de nuevo.'); return; }
+  const d = pmData(pmY, pmM);
+  const a1 = [[COMPANY_NAME],['Obligaciones de '+MESES_ES[pmM]+' '+pmY+' (sin préstamos) con compras estimadas'],[],['Concepto','Cantidad','Total','Ya pagado','Pendiente'],
+    ['Cheques a proveedores (cargados)',d.cheque.n,d.cheque.total,d.cheque.pagado,d.cheque.pendiente],
+    ['Cheques a empresas del grupo (cargados)',d.grupo.n,d.grupo.total,d.grupo.pagado,d.grupo.pendiente],
+    ['Otros pagos (cargados)',d.otro.n,d.otro.total,d.otro.pagado,d.otro.pendiente],
+    ['Subtotal ya cargado',d.all.n,d.all.total,d.all.pagado,d.all.pendiente],
+    ['+ Compras estimadas por cargar (por marca)','',d.faltaTot,'',d.faltaTot],
+    ['TOTAL PROYECTADO DEL MES','',d.proyectado,d.all.pagado,d.pendProy],[],
+    ['Cuotas de préstamos del mes (no incluidas)',d.prest.n,d.prest.total,d.prest.pagado,d.prest.pendiente]];
+  const a2 = [['Marca','Compra estimada','Ya cargado','Falta cargar','Total considerado']];
+  d.rows.forEach(function(r){ a2.push([r.name,r.est,r.cargado,r.falta,r.cons]); });
+  if(d.sinMarca>0) a2.push(['Otros cheques (marca no listada)',0,d.sinMarca,0,d.sinMarca]);
+  a2.push(['TOTAL',d.rows.reduce(function(s,r){ return s+r.est; },0),d.cheque.total,d.faltaTot,d.cheque.total+d.faltaTot]);
+  const a3 = [['Fecha de pago','Tipo','Entidad','Marca','Detalle','Estado','Monto']];
+  d.items.slice().sort(function(a,b){ return a.eff.localeCompare(b.eff); }).forEach(function(it){ a3.push([formatDate(it.eff), it.tipo==='ChequeGrupo'?'Cheque de grupo':(it.tipo==='Cheque'?'Cheque proveedor':'Otro pago'), it.entidad, it.marca||'', it.detalle, it.pagado?'Pagado':'Pendiente', it.monto]); });
+  const wb = XLSX.utils.book_new();
+  const w1 = XLSX.utils.aoa_to_sheet(a1); w1['!cols'] = [{wch:44},{wch:10},{wch:18},{wch:18},{wch:18}];
+  const w2 = XLSX.utils.aoa_to_sheet(a2); w2['!cols'] = [{wch:34},{wch:18},{wch:18},{wch:18},{wch:18}];
+  const w3 = XLSX.utils.aoa_to_sheet(a3); w3['!cols'] = [{wch:14},{wch:18},{wch:26},{wch:16},{wch:50},{wch:12},{wch:18}];
+  XLSX.utils.book_append_sheet(wb, w1, 'Resumen'); XLSX.utils.book_append_sheet(wb, w2, 'Por marca'); XLSX.utils.book_append_sheet(wb, w3, 'Obligaciones cargadas');
+  XLSX.writeFile(wb, 'obligaciones_con_estimados_'+MESES_ES[pmM]+'_'+pmY+'.xlsx');
 }
 
 /* ---------- necesidad del mes (sin préstamos) ---------- */
@@ -6932,7 +7082,7 @@ function saveCuota(e){
    ===================================================================== */
 const SECTIONS = {
   flujo:     {icon:'💵', title:'Flujo de caja', desc:'Lo que hay que pagar cada día: cuotas de préstamos, cheques y otros pagos.', tabs:['flujo','pagos','priority']},
-  finanzas:  {icon:'🏦', title:'Finanzas', desc:'Deuda general, cheques por marca y por empresa, en qué se gasta, préstamos y costo financiero.', tabs:['deudames','gastos','loans','bank','month','stats','descuentos','cheqgrupo']},
+  finanzas:  {icon:'🏦', title:'Finanzas', desc:'Deuda general, cheques por marca y por empresa, en qué se gasta, préstamos y costo financiero.', tabs:['deudames','gastos','loans','bank','month','stats','descuentos','cheqgrupo','proyec']},
   cobranzas: {icon:'🧾', title:'Cobranzas', desc:'Seguimiento de lo que deben los clientes por vendedor y estimación de lo que se va a recaudar.', tabs:['cobranzas','cobest','cobsup']},
   inventario:{icon:'📦', title:'Inventario', desc:'Efectividad de los inventarios por marca y si se llega a la meta para el pago.', tabs:['invefec','invhist','invcfg']},
   ventas:    {icon:'📈', title:'Ventas', desc:'Sección preparada para definir juntos qué querés ver.', tabs:['ventas'], soon:true},
@@ -8837,7 +8987,7 @@ const SESSION_KEY = 'dyf-session-v1';
 const GATE_SKIP_KEY = 'dyf-gateskip-v1';
 let appUsers = [], appUsersDel = [], authUser = null, authBoot = true, syncInitDone = false;
 const PERM_SECS = [['flujo','Flujo de caja'],['finanzas','Finanzas'],['cobranzas','Cobranzas'],['inventario','Inventario'],['resumen','Resumen del día']];
-const DATA_SECS = {loans:['flujo','finanzas'], incomes:['flujo','finanzas'], pagos:['flujo','finanzas'], cobranzas:['cobranzas'], cobConfig:['cobranzas'], inventarios:['inventario'], invConfig:['inventario'], fijos:['flujo','finanzas'], descuentos:['finanzas']};
+const DATA_SECS = {loans:['flujo','finanzas'], incomes:['flujo','finanzas'], pagos:['flujo','finanzas'], cobranzas:['cobranzas'], cobConfig:['cobranzas'], inventarios:['inventario'], invConfig:['inventario'], fijos:['flujo','finanzas'], descuentos:['finanzas'], comprasEst:['finanzas']};
 
 function isAdmin(){ return appUsers.length===0 || !!(authUser && authUser.admin); }
 function lvl(sec){
@@ -8871,6 +9021,7 @@ function reloadStateFromStorage(){
   invConfig = normalizeInvConfig(rd(INVCFG_KEY, null));
   fijos = rd(FIJOS_KEY, []); if(!Array.isArray(fijos)) fijos = [];
   descuentos = normDesc(rd(DESC_KEY, null));
+  comprasEst = normCompras(rd(COMPRAS_KEY, null));
 }
 
 /* ---------- contraseñas ---------- */

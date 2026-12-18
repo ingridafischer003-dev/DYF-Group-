@@ -5238,6 +5238,7 @@ function rtFinMap(){
     const cost = dcCosto(it); if(!(cost>0) || !it.fechaDesc) return;
     const dias = dcDias(it.fechaDesc, it.fechaVenc);
     if(dias<=0){ add(it.fechaDesc.slice(0,7),'desc',cost); return; }
+    if(dias>3700){ add(it.fechaDesc.slice(0,7),'desc',cost); return; }
     const per = cost/dias, d0 = new Date(it.fechaDesc+'T00:00:00');
     for(let i=0;i<dias;i++){ const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate()+i); add(rtYm(d.getFullYear(), d.getMonth()),'desc',per); }
   });
@@ -5277,8 +5278,12 @@ function rtMoney(v){ return v ? money(v) : '—'; }
 function rtYearData(fm){
   const rows = []; for(let m=0;m<12;m++) rows.push(rtCalc(rtYm(rtY,m), fm)); return rows;
 }
+function rtSafeRender(id, fn){
+  try{ fn(); }catch(e){ console.error('Rentabilidad '+id, e); const b = document.getElementById(id); if(b) b.innerHTML = '<p class="modal-sub" style="color:var(--rust,#d9776a);">No pude mostrar esta sección: '+escapeHtml(String((e && e.message) || e))+'. Mandame este mensaje para corregirlo.</p>'; }
+}
 function renderRentab(){
-  renderRentabSue(); renderRentabExt(); renderRentabUtil(rtYearData(rtFinMap())); renderRentabGast(rtYearData(rtFinMap()));
+  rtSafeRender('rt-sue', renderRentabSue); rtSafeRender('rt-ext', renderRentabExt);
+  rtSafeRender('rt-util', function(){ renderRentabUtil(rtYearData(rtFinMap())); }); rtSafeRender('rt-gast', function(){ renderRentabGast(rtYearData(rtFinMap())); });
   const fm = rtFinMap(), editable = canEditKey('comprasEst');
   const ym = rtYm(rtY,rtM), cur = rtCalc(ym, fm), yr = rtYearData(fm), tot = rtSum(yr.slice(0, rtM+1));
   document.getElementById('rt-month-label').textContent = MESES_ES[rtM]+' '+rtY;
@@ -5421,7 +5426,11 @@ function rtUtilFile(inp){
       if(!res.tot){ res.tot = res.sup.reduce(function(t,s){ ['cant','costo','ventas','cnc','nc','util'].forEach(function(k){ t[k] += s[k]; }); return t; }, {p:'TOTAL',cant:0,costo:0,ventas:0,cnc:0,nc:0,util:0}); }
       res.archivo = f.name; res.cargado = todayISOStr(); Object.assign(res, rtUtilDefaultPeriod());
       appConfirm('Leí '+res.sup.length+' proveedores. Ventas '+money(Math.round(res.tot.ventas))+', utilidad '+money(Math.round(res.tot.util))+'. ¿Guardarlo como reporte del año '+rtY+'? (Reemplaza el que ya hubiera de ese año.)', function(){
-        rtUtilStore()[String(rtY)] = res; persistCompras(); renderRentab();
+        const yk = String(rtY);
+        try{ rtUtilStore()[yk] = res; persistCompras(); }catch(e){ appAlert('No pude guardar el reporte: '+((e&&e.message)||e)); return; }
+        try{ renderRentab(); }catch(e){ console.error(e); }
+        const ok = (comprasEst._rent||{})._util && comprasEst._rent._util[yk];
+        appAlert(ok ? 'Reporte de utilidad guardado: '+res.sup.length+' proveedores, '+MESES_ES[parseInt(res.desde.slice(5),10)-1]+' a '+MESES_ES[parseInt(res.hasta.slice(5),10)-1]+' '+yk+'. Lo ves abajo, en "Utilidad real por proveedor y familia".' : 'No se pudo guardar el reporte (no tenés permiso de edición en Finanzas o la app no lo aceptó).');
       });
     }catch(e){ console.error(e); appAlert('No pude leer el archivo: '+(e.message||e)); }
   };

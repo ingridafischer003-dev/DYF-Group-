@@ -416,6 +416,7 @@
       <button class="tab-btn" data-tab="descuentos" onclick="switchTab('descuentos')">Descuentos de cheques</button>
       <button class="tab-btn" data-tab="cheqgrupo" onclick="switchTab('cheqgrupo')">Cheques de grupo por mes</button>
       <button class="tab-btn" data-tab="proyec" onclick="switchTab('proyec')">Mes con compras estimadas</button>
+      <button class="tab-btn" data-tab="rentab" onclick="switchTab('rentab')">Rentabilidad</button>
       <button class="tab-btn" data-tab="cobranzas" onclick="switchTab('cobranzas')">Cobranzas</button>
       <button class="tab-btn" data-tab="cobest" onclick="switchTab('cobest')">Estimación de ingresos</button>
       <button class="tab-btn" data-tab="cobsup" onclick="switchTab('cobsup')">Supervisores</button>
@@ -565,6 +566,48 @@
         </select>
       </div>
       <div class="ledger"><table class="ltable" id="dc-items"></table></div>
+    </div>
+
+    <div class="panel" id="panel-rentab">
+      <div class="toolbar">
+        <h2>Rentabilidad de la empresa</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn-ghost btn-small" onclick="rtShift(-1)">‹ Mes anterior</button>
+          <span class="pill" id="rt-month-label" style="min-width:150px;text-align:center;"></span>
+          <button class="btn-ghost btn-small" onclick="rtShift(1)">Mes siguiente ›</button>
+          <button class="btn-ghost btn-small" onclick="rtThisMonth()">Este mes</button>
+          <button class="btn-primary btn-small" onclick="rtOpenPaste()">📋 Pegar ventas / gastos desde Excel</button>
+          <button class="btn-ghost btn-small" onclick="rtCopy()">Copiar resumen</button>
+          <button class="btn-primary btn-small" onclick="rtExport()">⬇ Descargar Excel</button>
+        </div>
+      </div>
+      <p class="modal-sub" style="margin-top:-4px;">Estado de resultados del mes. <b>Compras</b> y <b>costo financiero</b> los calcula la app sola (cheques a proveedores del mes, intereses y gastos de préstamos, y costo de descontar cheques repartido por los días que estuvo descontado). <b>Ventas</b> y <b>gastos operativos</b> los cargás vos (sin IVA) en la tabla del año o pegándolos desde el reporte de MIDA.</p>
+      <div class="stats" id="rt-summary"></div>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:10px 0;font-size:13px;">
+        <label>Impuesto a la renta (IRE) %: <input type="text" inputmode="decimal" id="rt-imp" autocomplete="off" onchange="rtSetImp(this.value)" style="width:70px;text-align:right;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;"></label>
+        <span class="modal-sub" style="margin:0;">Solo se aplica si el resultado antes de impuestos es positivo.</span>
+      </div>
+      <div class="table-wrap"><table class="data" id="rt-pl"></table></div>
+      <h3 style="margin:18px 0 6px;" id="rt-year-title"></h3>
+      <div style="display:flex;gap:8px;margin-bottom:6px;"><button class="btn-ghost btn-small" onclick="rtShiftYear(-1)">‹ Año anterior</button><button class="btn-ghost btn-small" onclick="rtShiftYear(1)">Año siguiente ›</button></div>
+      <div class="table-wrap"><table class="data" id="rt-year"></table></div>
+      <input type="file" id="rt-util-file" accept=".xls,.xlsx" style="display:none" onchange="rtUtilFile(this)">
+      <div id="rt-sue"></div>
+      <div id="rt-ext"></div>
+      <div id="rt-util"></div>
+      <input type="file" id="rt-gast-file" accept=".xls,.xlsx" style="display:none" onchange="rtGastFile(this)">
+      <div id="rt-gast"></div>
+      <div class="card" style="margin-top:16px;padding:14px;font-size:13px;line-height:1.6;">
+        <b>Cómo se calcula</b><br>
+        Ventas netas (sin IVA)<br>
+        − Compras del mes (cheques a proveedores) = <b>Utilidad bruta</b><br>
+        − Gastos operativos (sueldos, alquileres, fletes, servicios, etc.) = <b>Resultado operativo</b><br>
+        − Costo financiero (intereses + gastos de préstamos + costo de descuento de cheques) = <b>Resultado antes de impuestos</b><br>
+        − Impuesto (IRE) = <b>Utilidad neta</b><br><br>
+        <b>Margen neto %</b> = Utilidad neta ÷ Ventas · <b>Margen bruto %</b> = Utilidad bruta ÷ Ventas · <b>Costo financiero %</b> = Costo financiero ÷ Ventas · <b>Cobertura</b> = Resultado operativo ÷ Costo financiero (cuántas veces el negocio paga sus intereses).<br>
+        <b>Costo de descontar un cheque</b> = monto del cheque − neto recibido. Se reparte día a día entre la fecha del descuento y el vencimiento, así cada mes carga con lo que realmente le corresponde.<br>
+        <b>Ojo:</b> usar las compras pagadas como costo es una aproximación: si en un mes comprás más de lo que vendés (stock), la utilidad baja; si pagás menos, sube. Para mayor precisión podés cargar a mano el costo real de lo vendido en la columna "Costo merc." del año.
+      </div>
     </div>
 
     <div class="panel" id="panel-cheqgrupo">
@@ -979,6 +1022,13 @@
     <div id="si-mida-note" style="display:none;background:var(--sage-dim);border:1px solid var(--sage);border-radius:6px;padding:12px 16px;margin-bottom:16px;font-size:12.5px;color:#1d7a4a;">
       ✓ Se detectó un reporte de cheques agrupado por cuenta bancaria (formato tipo MIDA). El banco, proveedor, N° de cheque, concepto, fecha de pago y monto se extrajeron automáticamente.
     </div>
+    <div id="si-compr-box" style="display:none;background:var(--ink-800);border:1px solid var(--brass,#b8892b);border-radius:6px;padding:12px 16px;margin-bottom:16px;font-size:12.5px;">
+      <div style="margin-bottom:8px;">📅 <b>Archivo de compromisos detectado</b> (Banco · Nro cheque · Fecha pago · Orden · Monto). Se leen solo los cheques a pagar; los préstamos, cuotas, sueldos y aguinaldo se omiten.</div>
+      <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
+        <label>Importar desde el <input type="date" id="si-compr-desde" onchange="refreshCurrentPreview()" style="background:var(--ink-900);border:1px solid var(--ink-700);color:var(--paper);padding:4px 6px;border-radius:5px;"></label>
+        <label><input type="checkbox" id="si-compr-sin" onchange="refreshCurrentPreview()"> Incluir también compromisos sin N° de cheque (cheques por emitir)</label>
+      </div>
+    </div>
     <div class="field-grid" id="si-generic-fields">
       <div class="field"><label>Columna: Banco (opcional)</label><select id="si-col-banco" onchange="refreshCurrentPreview()"></select></div>
       <div class="field"><label>Columna: Proveedor / beneficiario</label><select id="si-col-entidad" onchange="refreshCurrentPreview()"></select></div>
@@ -1261,6 +1311,22 @@
     <div class="modal-actions">
       <button type="button" class="btn-ghost" onclick="dcClosePaste()">Cancelar</button>
       <button type="button" class="btn-primary" onclick="dcApplyPaste()">Agregar</button>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="rtp-overlay">
+  <div class="modal" style="max-width:720px;">
+    <h3>Pegar ventas o gastos desde Excel</h3>
+    <p class="modal-sub">Copiá desde el reporte de MIDA las filas con la fecha (o mes) y el monto, y pegalas acá. Si hay varias filas del mismo mes (por ejemplo un reporte diario) se suman. Se ignoran encabezados y totales.</p>
+    <textarea id="rtp-text" rows="9" oninput="rtPastePreview()" placeholder="31/01/2026&#9;1.250.000.000&#10;enero 2026&#9;1.250.000.000" style="width:100%;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:8px;border-radius:5px;font-family:'IBM Plex Mono',monospace;font-size:12px;"></textarea>
+    <div class="field-grid" style="margin-top:10px;">
+      <div class="field"><label>¿Qué estás pegando?</label><select id="rtp-campo" onchange="rtPastePreview()"><option value="v">Ventas netas (sin IVA)</option><option value="g">Gastos operativos</option><option value="c">Costo de mercadería vendida (reemplaza a las compras)</option></select></div>
+      <div class="field"><label>Si el mes ya tiene dato</label><select id="rtp-modo"><option value="rep">Reemplazar</option><option value="sum">Sumar</option></select></div>
+    </div>
+    <p class="modal-sub" id="rtp-prev" style="margin-top:6px;"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn-ghost" onclick="rtClosePaste()">Cancelar</button>
+      <button type="button" class="btn-primary" onclick="rtApplyPaste()">Cargar</button>
     </div>
   </div>
 </div>
@@ -2273,6 +2339,85 @@ let smartHeaders = [];
 let smartRows = [];
 let smartRowNums = [];
 let smartModeIsMida = false;
+/* ---------- archivo "Compromisos" (calendario de pagos con Banco / Nro cheque / Fecha pago / Orden / Monto) ---------- */
+let smartCompr = false, smartComprInfo = null;
+function comprBoxShow(on){ const b = document.getElementById('si-compr-box'); if(b) b.style.display = on ? 'block' : 'none'; }
+function comprDetect(){
+  const hn = smartHeaders.map(function(h){ return normKey(h); });
+  smartCompr = hn.indexOf('orden')>=0 && hn.indexOf('nro cheque')>=0 && hn.indexOf('fecha pago')>=0 && hn.indexOf('monto')>=0 && hn.indexOf('banco')>=0;
+  comprBoxShow(smartCompr);
+  if(smartCompr){
+    document.getElementById('si-generic-fields').style.display = 'none';
+    document.getElementById('si-compr-desde').value = todayISOStr();
+    document.getElementById('si-compr-sin').checked = false;
+    document.getElementById('smart-import-subtitle').textContent = 'Archivo de compromisos de pago detectado: elegí desde qué fecha importar.';
+  }
+}
+function comprDate(raw){
+  const d = toISODate(raw); if(d) return d;
+  const m = String(raw==null?'':raw).trim().match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2}|\d{4})$/);
+  if(!m) return '';
+  const dd = +m[1], mm = +m[2], yy = m[3].length===2 ? 2000+(+m[3]) : +m[3];
+  if(mm<1 || mm>12 || dd<1 || dd>31) return '';
+  return yy+'-'+String(mm).padStart(2,'0')+'-'+String(dd).padStart(2,'0');
+}
+function comprSplit(orden){
+  const t = String(orden||'').replace(/\s+/g,' ').trim();
+  const m = t.match(/^(.*?)(?:\s+-\s+|\s+Fact\b\.?|\s+Facturas?\b|\s+FC\b)(.*)$/i);
+  if(!m || !m[1].trim()) return {prov:t, det:''};
+  const prov = m[1].trim();
+  return {prov:prov, det:t.slice(prov.length).replace(/^[\s-]+/,'').trim()};
+}
+function comprBuild(){
+  const hn = smartHeaders.map(function(h){ return normKey(h); });
+  const ix = {banco:hn.indexOf('banco'), nro:hn.indexOf('nro cheque'), fecha:hn.indexOf('fecha pago'), orden:hn.indexOf('orden'), monto:hn.indexOf('monto')};
+  const desde = document.getElementById('si-compr-desde').value || '';
+  const sinNum = document.getElementById('si-compr-sin').checked;
+  const out = {rows:[], rowNums:[], omitidas:[], info:{prest:0, sueldo:0, antes:0, sinNum:0, sinNumMonto:0},
+    cols:{banco:0, numero:1, fecha:2, entidad:3, detalle:4, monto:5, pago:-1, descuento:-1, marca:-1}};
+  smartRows.forEach(function(row,k){
+    const orden = String(row[ix.orden]==null?'':row[ix.orden]).trim();
+    const monto = cleanNumber(row[ix.monto]);
+    const rawF = row[ix.fecha];
+    if(!orden && !(monto>0)) return;
+    const fecha = comprDate(rawF);
+    const nFila = smartRowNums[k];
+    if(!fecha && !orden) return;
+    if(!fecha){ if(monto>0) out.omitidas.push({fila:nFila, motivo:'fecha inválida', detalle:orden}); return; }
+    if(desde && fecha<desde){ out.info.antes++; return; }
+    if(/pr[eé]stamo|cuota|camion|camión/i.test(orden)){ out.info.prest++; return; }
+    if(/salari|aguina|sueldo|jornal/i.test(orden)){ out.info.sueldo++; return; }
+    const numero = String(row[ix.nro]==null?'':row[ix.nro]).trim().replace(/\.0+$/,'');
+    if(!numero && !sinNum){ out.info.sinNum++; out.info.sinNumMonto += (monto>0?monto:0); return; }
+    if(!(monto>0)){ out.omitidas.push({fila:nFila, motivo:'sin monto', detalle:orden}); return; }
+    const sp = comprSplit(orden);
+    out.rows.push([String(row[ix.banco]==null?'':row[ix.banco]).trim(), numero, fecha, sp.prov||'Sin especificar', sp.det, monto]);
+    out.rowNums.push(nFila);
+  });
+  return out;
+}
+function comprPagos(tipo){
+  const c = comprBuild(); smartComprInfo = c.info;
+  const res = buildPagosFromRows(c.rows, c.rowNums, c.cols, tipo);
+  res.omitidas = c.omitidas.concat(res.omitidas);
+  if(tipo==='Cheque') res.pagos.forEach(function(it){ if(gcEmpresaOf(it.reg.entidad)){ it.reg.tipo = 'ChequeGrupo'; it.claves = [pagoDedupeKey(it.reg)]; } });
+  return res;
+}
+function comprPreview(){
+  const c = comprBuild(), res = buildPagosFromRows(c.rows, c.rowNums, c.cols, 'Cheque');
+  const total = c.rows.reduce(function(s,r){ return s+r[5]; },0);
+  document.getElementById('smart-preview-table').innerHTML = c.rows.length===0 ? '<tr><td class="empty" style="border:none;">No hay cheques para importar con esos filtros.</td></tr>' :
+    '<tr><th>Banco</th><th>Proveedor</th><th>Detalle</th><th>N° Cheque</th><th>Fecha</th><th class="mono">Monto</th></tr>' +
+    c.rows.slice(0,10).map(function(r){ return '<tr><td>'+escapeHtml(r[0]||'—')+'</td><td>'+escapeHtml(r[3])+'</td><td>'+escapeHtml(r[4])+'</td><td class="mono">'+escapeHtml(r[1]||'—')+'</td><td class="mono">'+formatDate(r[2])+'</td><td class="mono">'+money(r[5])+'</td></tr>'; }).join('');
+  const i = c.info;
+  let t = c.rows.length+' cheque(s) por '+money(total)+' listos para importar';
+  const om = []; if(i.prest) om.push(i.prest+' préstamos/cuotas'); if(i.sueldo) om.push(i.sueldo+' sueldos/aguinaldo'); if(i.antes) om.push(i.antes+' anteriores a la fecha elegida');
+  if(i.sinNum) om.push(i.sinNum+' sin N° de cheque por '+money(i.sinNumMonto)+' (tildá la opción para incluirlos)');
+  if(om.length) t += ' · No se importan: '+om.join(', ');
+  if(c.omitidas.length) t += ' · '+c.omitidas.length+' fila(s) con problemas (fecha o monto inválido)';
+  document.getElementById('smart-import-count').textContent = t;
+}
+
 let midaParsedRows = [];
 const SMART_ALIASES = {
   banco: ['banco','banco librador','entidad bancaria','banco emisor','banco pagador','banco del cheque'],
@@ -2630,7 +2775,7 @@ async function handleSmartPdf(file){
     setProformaStatus('');
     const rows = parseMidaPdfLines(lastPdfLines);
     if(rows.length===0){ appAlert('No encontré cheques en ese PDF. Tiene que ser el "Informe de Bancos - Cheques Emitidos Adelantados" del sistema. Si lo bajás en Excel también funciona.'); return; }
-    smartModeIsMida = true; midaParsedRows = rows;
+    smartModeIsMida = true; smartCompr = false; comprBoxShow(false); midaParsedRows = rows;
     document.getElementById('si-sheet').innerHTML = '<option>Informe PDF</option>';
     document.getElementById('si-mida-note').style.display = 'block';
     document.getElementById('si-generic-fields').style.display = 'none';
@@ -2708,7 +2853,7 @@ function onSmartSheetChange(){
 
   const midaResults = parseMidaChequeReport(aoa);
   if(midaResults && midaResults.length>0){
-    smartModeIsMida = true;
+    smartModeIsMida = true; smartCompr = false; comprBoxShow(false);
     midaParsedRows = midaResults;
     document.getElementById('si-mida-note').style.display = 'block';
     document.getElementById('si-generic-fields').style.display = 'none';
@@ -2731,6 +2876,7 @@ function onSmartSheetChange(){
     });
 
     const det = detectSmartColumns(smartHeaders, smartRows);
+    comprDetect();
     const idxBanco = det.banco, idxEntidad = det.entidad, idxFecha = det.fecha, idxMonto = det.monto, idxNumero = det.numero;
 
     function fillSelect(id, guessIdx, allowNone){
@@ -2797,6 +2943,7 @@ function buildPagosFromRows(rows, rowNums, cols, tipo){
     const banco = String(cell(row,cols.banco)==null?'':cell(row,cols.banco)).trim();
     const numeroCheque = String(cell(row,cols.numero)==null?'':cell(row,cols.numero)).trim().replace(/\.0+$/,'');
     const descuento = String(cell(row,cols.descuento)==null?'':cell(row,cols.descuento)).trim();
+    const detalleX = cols.detalle>=0 ? String(cell(row,cols.detalle)==null?'':cell(row,cols.detalle)).trim() : '';
     const marca = cols.marca>=0 ? String(cell(row,cols.marca)==null?'':cell(row,cols.marca)).trim() : '';
     const monto = cleanNumber(cell(row,cols.monto));
     const fecha = toISODate(cell(row,cols.fecha));
@@ -2811,6 +2958,7 @@ function buildPagosFromRows(rows, rowNums, cols, tipo){
     if(banco) conceptoParts.push('Banco: '+banco);
     if(numeroCheque) conceptoParts.push('Cheque N° '+numeroCheque);
     if(descuento) conceptoParts.push('Descontado en: '+descuento);
+    if(detalleX) conceptoParts.push(detalleX);
     const concepto = conceptoParts.join(' · ');
     const base = {tipo:tipo, entidad:entidad, fecha:fecha, marca:marca};
     const claves = [pagoDedupeKey({tipo:tipo, entidad:entidad, concepto:concepto, monto:monto, fecha:fecha})];
@@ -2829,6 +2977,7 @@ function buildPagosFromRows(rows, rowNums, cols, tipo){
   return out;
 }
 function refreshSmartPreview(){
+  if(smartCompr){ comprPreview(); return; }
   const cols = smartCols();
   // si el beneficiario es una empresa del grupo conocida, sugerir "Cheques a empresas del grupo"
   if(!smartTipoTocado && cols.entidad>=0){
@@ -2907,7 +3056,7 @@ function confirmSmartImport(){
       added++;
     });
   }else{
-    const res = buildPagosFromRows(smartRows, smartRowNums, smartCols(), tipo);
+    const res = smartCompr ? comprPagos(tipo) : buildPagosFromRows(smartRows, smartRowNums, smartCols(), tipo);
     omitidas = res.omitidas;
     res.pagos.forEach(function(item){
       const dup = item.claves.some(function(k){ return existingKeys[k]; });
@@ -2936,6 +3085,7 @@ function confirmSmartImport(){
   }else if(!smartModeIsMida){
     msg += '\nSe importaron todas las filas con datos.';
   }
+  if(smartCompr && smartComprInfo){ const i = smartComprInfo; const om = []; if(i.prest) om.push(i.prest+' préstamos/cuotas'); if(i.sueldo) om.push(i.sueldo+' sueldos/aguinaldo'); if(i.antes) om.push(i.antes+' anteriores a la fecha'); if(i.sinNum) om.push(i.sinNum+' sin N° de cheque'); if(om.length) msg += '\nNo se importaron: '+om.join(', ')+'.'; }
   appAlert(msg);
 }
 
@@ -3218,6 +3368,7 @@ function renderActivePanel(){
   else if(activeTab==='descuentos') renderDescuentos();
   else if(activeTab==='cheqgrupo') renderCheqGrupo();
   else if(activeTab==='proyec') renderProyec();
+  else if(activeTab==='rentab') renderRentab();
   else if(activeTab==='deudames') renderDeudaMesTab();
   else if(activeTab==='gastos') renderGastosTab();
   else if(activeTab==='cobranzas') renderCobranzasTab();
@@ -4733,7 +4884,7 @@ function dcDelItem(id){
 /* ---------- cheques de grupo por mes ---------- */
 const GC_EMPRESAS = [
   {k:'Olga Fischer', re:/olga|fischer/}, {k:'Schapovaloff', re:/schapo/}, {k:'Todo Fresco', re:/todofresco/},
-  {k:'DG', re:/^dg($|[^a-z])|[^a-z]dg($|[^a-z])/}, {k:'Nabax', re:/nabax/}, {k:'Ciro', re:/ciro/}, {k:'DYF', re:/dyf|d&f|d\s*&\s*f/}
+  {k:'DG', re:/^dg($|[^a-z])|[^a-z]dg($|[^a-z])|^d g($|\s)/}, {k:'Nabax', re:/nabax/}, {k:'Ciro', re:/ciro/}, {k:'DYF', re:/dyf|d&f|d\s*&\s*f/}
 ];
 const GC_OTRAS = 'Otras empresas del grupo';
 let gcY = new Date().getFullYear(), gcM = new Date().getMonth(), gcSel = '';
@@ -4999,7 +5150,7 @@ function pmImportHist(tipo){
       recs.push({f:r.fecha, m:r.monto, e:r.proveedor, c:cp.join(' · '), k:r.marca||'', g:tipo==='ChequeGrupo'});
     });
   }else{
-    buildPagosFromRows(smartRows, smartRowNums, smartCols(), tipo).pagos.forEach(function(it){ const x = it.reg; recs.push({f:x.fecha, m:x.monto, e:x.entidad, c:x.concepto, k:x.marca||'', g:tipo==='ChequeGrupo'}); });
+    (smartCompr ? comprPagos(tipo) : buildPagosFromRows(smartRows, smartRowNums, smartCols(), tipo)).pagos.forEach(function(it){ const x = it.reg; recs.push({f:x.fecha, m:x.monto, e:x.entidad, c:x.concepto, k:x.marca||'', g:tipo==='ChequeGrupo'}); });
   }
   const have = {}; (comprasEst._hist||[]).forEach(function(r){ have[pagoDedupeKey({tipo:'Cheque', entidad:r.e, concepto:r.c||'', monto:r.m, fecha:r.f})] = 1; });
   let add = 0, dup = 0, tot = 0, grp = 0; comprasEst._hist = comprasEst._hist || [];
@@ -5009,6 +5160,7 @@ function pmImportHist(tipo){
   });
   pmHistWanted = false; persistCompras(); closeSmartImport();
   if(activeTab==='proyec') renderProyec();
+  if(activeTab==='rentab') renderRentab();
   appAlert('Historial guardado: '+add+' cheque(s) por '+money(tot)+'.'+(dup?'\n'+dup+' ya estaban y se omitieron.':'')+(grp?'\n'+grp+' son de empresas del grupo y no entran en el promedio de marcas.':'')+'\nNo se agregó nada a Pagos ni al flujo de caja.');
 }
 function pmSetEst(i, val){
@@ -5063,6 +5215,410 @@ function pmExport(){
   const w3 = XLSX.utils.aoa_to_sheet(a3); w3['!cols'] = [{wch:14},{wch:18},{wch:26},{wch:16},{wch:50},{wch:12},{wch:18}];
   XLSX.utils.book_append_sheet(wb, w1, 'Resumen'); XLSX.utils.book_append_sheet(wb, w2, 'Por marca'); XLSX.utils.book_append_sheet(wb, w3, 'Obligaciones cargadas');
   XLSX.writeFile(wb, 'obligaciones_con_estimados_'+MESES_ES[pmM]+'_'+pmY+'.xlsx');
+}
+
+/* ---------- rentabilidad ---------- */
+let rtY = new Date().getFullYear(), rtM = new Date().getMonth();
+function rtYm(y,m){ return y+'-'+String(m+1).padStart(2,'0'); }
+function rtStore(){ comprasEst._rent = comprasEst._rent || {}; return comprasEst._rent; }
+function rtCfgImp(){ const c = (comprasEst._rent||{})._cfg; return c && c.imp!=null ? Number(c.imp) : 10; }
+function rtShift(d){ const n = new Date(rtY, rtM+d, 1); rtY = n.getFullYear(); rtM = n.getMonth(); renderRentab(); }
+function rtShiftYear(d){ rtY += d; renderRentab(); }
+function rtThisMonth(){ rtY = new Date().getFullYear(); rtM = new Date().getMonth(); renderRentab(); }
+function rtSetImp(v){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderRentab(); return; }
+  const n = parseFloat(String(v).replace(',','.')); const s = rtStore(); s._cfg = Object.assign({}, s._cfg||{}, {imp: isNaN(n)?10:Math.max(0,Math.min(100,n))});
+  persistCompras(); renderRentab();
+}
+function rtFinMap(){
+  const map = {};
+  const add = function(ym,k,v){ if(!ym||!v) return; map[ym] = map[ym] || {prest:0, desc:0, ext:0, gop:0, gfin:0, gexc:0}; map[ym][k] += v; };
+  loans.forEach(function(l){ (l.cuotas||[]).forEach(function(c){ add(monthKey(c.fecha),'prest',(Number(c.interes)||0)+(Number(c.gastos)||0)); }); });
+  (descuentos.items||[]).forEach(function(it){
+    const cost = dcCosto(it); if(!(cost>0) || !it.fechaDesc) return;
+    const dias = dcDias(it.fechaDesc, it.fechaVenc);
+    if(dias<=0){ add(it.fechaDesc.slice(0,7),'desc',cost); return; }
+    const per = cost/dias, d0 = new Date(it.fechaDesc+'T00:00:00');
+    for(let i=0;i<dias;i++){ const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate()+i); add(rtYm(d.getFullYear(), d.getMonth()),'desc',per); }
+  });
+  rtExtList().forEach(function(x){ add(x.ym,'ext',Number(x.monto)||0); });
+  rtGastAdd(map);
+  return map;
+}
+function rtFinSrc(){
+  const c = (comprasEst._rent||{})._cfg, g = (comprasEst._rent||{})._gast, has = g && g.sup && Object.keys(g.sup).length;
+  return (c && c.finSrc) ? c.finSrc : (has ? 'fact' : 'app');
+}
+function rtSetFinSrc(v){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderRentab(); return; }
+  const s = rtStore(); s._cfg = Object.assign({}, s._cfg||{}, {finSrc:v}); persistCompras(); renderRentab();
+}
+function rtCalc(ym, fm){
+  const y = parseInt(ym.slice(0,4),10), m = parseInt(ym.slice(5),10)-1;
+  const r = (comprasEst._rent||{})[ym] || {};
+  const comprasAuto = dmAgg(dmItems(y,m).filter(function(it){ return it.tipo==='Cheque'; })).total;
+  const f = fm[ym] || {prest:0, desc:0, ext:0, gop:0, gfin:0, gexc:0};
+  const gg = (comprasEst._rent||{})._gast, covered = !!(gg && gg.desde && ym>=gg.desde && ym<=gg.hasta);
+  let modo = rtFinSrc(); if(modo==='fact' && !covered) modo = 'app';
+  const uPrest = modo==='fact' ? 0 : f.prest, uDesc = modo==='fact' ? 0 : f.desc, uFact = modo==='app' ? 0 : (f.gfin||0);
+  const fin = uPrest + uDesc + uFact + (f.ext||0);
+  const compras = r.c>0 ? r.c : comprasAuto, ventas = r.v||0, sue = r.s>0 ? r.s : 0, gastos = (r.g>0 ? r.g : (f.gop||0)) + sue;
+  const ub = ventas - compras, ro = ub - gastos, ai = ro - fin;
+  const imp = ai>0 ? ai*rtCfgImp()/100 : 0;
+  return {ym:ym, ventas:ventas, compras:compras, comprasAuto:comprasAuto, comprasManual:r.c>0, gastos:gastos, sue:sue, gastosAuto:(f.gop||0), gastosManual:r.g>0, ub:ub, ro:ro, prest:uPrest, desc:uDesc, fact:uFact, modo:modo, prestApp:f.prest, descApp:f.desc, ext:(f.ext||0), fin:fin, ai:ai, imp:imp, un:ai-imp};
+}
+function rtSum(list){
+  const o = {ventas:0,compras:0,gastos:0,sue:0,ub:0,ro:0,prest:0,desc:0,fact:0,prestApp:0,descApp:0,ext:0,fin:0,ai:0,imp:0,un:0};
+  list.forEach(function(r){ Object.keys(o).forEach(function(k){ o[k] += r[k]; }); }); return o;
+}
+function rtPct(a,b){ return b>0 ? (a/b*100).toLocaleString('es-PY',{minimumFractionDigits:1,maximumFractionDigits:1})+' %' : '—'; }
+function rtNeg(v){ return v<0 ? ' style="color:var(--rust,#d9776a);"' : ''; }
+function rtMoney(v){ return v ? money(v) : '—'; }
+function rtYearData(fm){
+  const rows = []; for(let m=0;m<12;m++) rows.push(rtCalc(rtYm(rtY,m), fm)); return rows;
+}
+function renderRentab(){
+  renderRentabSue(); renderRentabExt(); renderRentabUtil(rtYearData(rtFinMap())); renderRentabGast(rtYearData(rtFinMap()));
+  const fm = rtFinMap(), editable = canEditKey('comprasEst');
+  const ym = rtYm(rtY,rtM), cur = rtCalc(ym, fm), yr = rtYearData(fm), tot = rtSum(yr.slice(0, rtM+1));
+  document.getElementById('rt-month-label').textContent = MESES_ES[rtM]+' '+rtY;
+  document.getElementById('rt-imp').value = String(rtCfgImp()).replace('.',',');
+  document.getElementById('rt-summary').innerHTML =
+    '<div class="stat"><div class="stat-label">Ventas del mes</div><div class="stat-value">'+(cur.ventas?money(cur.ventas):'Sin cargar')+'</div><div class="stat-sub">Compras: '+money(cur.compras)+'</div></div>' +
+    '<div class="stat"><div class="stat-label">Resultado operativo</div><div class="stat-value"'+rtNeg(cur.ro)+'>'+money(cur.ro)+'</div><div class="stat-sub">Margen operativo '+rtPct(cur.ro,cur.ventas)+'</div></div>' +
+    '<div class="stat"><div class="stat-label">Costo financiero del mes</div><div class="stat-value">'+money(cur.fin)+'</div><div class="stat-sub">Préstamos '+money(cur.prest)+' · Descuentos '+money(Math.round(cur.desc))+(cur.fact?' · Facturas bancos '+money(Math.round(cur.fact)):'')+(cur.ext?' · Externos '+money(cur.ext):'')+'</div></div>' +
+    '<div class="stat alert"><div class="stat-label">Utilidad neta del mes</div><div class="stat-value"'+rtNeg(cur.un)+'>'+money(cur.un)+'</div><div class="stat-sub">Margen neto '+rtPct(cur.un,cur.ventas)+'</div></div>';
+  const L = function(label, a, b, opt){ opt = opt||{}; return '<tr'+(opt.total?' class="total-row"':'')+'><td>'+label+'</td><td class="mono"'+rtNeg(a)+'>'+(opt.blank?'':money(Math.round(a)))+'</td><td class="mono">'+(opt.noPct?'':rtPct(a,cur.ventas))+'</td><td class="mono"'+rtNeg(b)+'>'+money(Math.round(b))+'</td><td class="mono">'+(opt.noPct?'':rtPct(b,tot.ventas))+'</td></tr>'; };
+  document.getElementById('rt-pl').innerHTML = '<tr><th>Concepto</th><th class="mono">'+MESES_ES[rtM]+' '+rtY+'</th><th class="mono">% ventas</th><th class="mono">Acumulado '+rtY+'</th><th class="mono">% ventas</th></tr>' +
+    L('Ventas netas', cur.ventas, tot.ventas) +
+    L('(−) Compras / costo de mercadería'+(cur.comprasManual?' <span class="pill">manual</span>':''), -cur.compras, -tot.compras) +
+    L('= Utilidad bruta', cur.ub, tot.ub, {total:true}) +
+    L('(−) Gastos operativos (facturas MIDA)', -(cur.gastos-cur.sue), -(tot.gastos-tot.sue)) +
+    L('(−) Sueldos e IPS', -cur.sue, -tot.sue) +
+    L('= Resultado operativo', cur.ro, tot.ro, {total:true}) +
+    L('(−) Intereses y gastos de préstamos', -cur.prest, -tot.prest) +
+    L('(−) Costo de descuento de cheques', -cur.desc, -tot.desc) +
+    L('(−) Gastos bancarios facturados (comisiones e intereses, MIDA)', -cur.fact, -tot.fact) +
+    L('(−) Otros descuentos / costos bancarios externos', -cur.ext, -tot.ext) +
+    L('= Resultado antes de impuestos', cur.ai, tot.ai, {total:true}) +
+    L('(−) Impuesto a la renta ('+String(rtCfgImp()).replace('.',',')+' %)', -cur.imp, -tot.imp) +
+    L('= UTILIDAD NETA', cur.un, tot.un, {total:true}) +
+    '<tr><td>Costo financiero total / ventas</td><td class="mono">'+rtPct(cur.fin,cur.ventas)+'</td><td></td><td class="mono">'+rtPct(tot.fin,tot.ventas)+'</td><td></td></tr>' +
+    '<tr><td>Cobertura de costo financiero (veces)</td><td class="mono">'+(cur.fin>0?(cur.ro/cur.fin).toFixed(2).replace('.',','):'—')+'</td><td></td><td class="mono">'+(tot.fin>0?(tot.ro/tot.fin).toFixed(2).replace('.',','):'—')+'</td><td></td></tr>';
+  document.getElementById('rt-year-title').textContent = 'Año '+rtY+' mes por mes';
+  const inp = function(ym2,k,val,ph){ return '<input type="text" inputmode="numeric" data-miles="1" autocomplete="off" '+(editable?'':'readonly ')+'value="'+(val?mFmt(val):'')+'" placeholder="'+(ph||'0')+'" onchange="rtSet(\''+ym2+'\',\''+k+'\',this.value)" style="width:130px;text-align:right;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:4px 6px;border-radius:5px;">'; };
+  const rr = (comprasEst._rent||{});
+  document.getElementById('rt-year').innerHTML = '<tr><th>Mes</th><th class="mono">Ventas netas</th><th class="mono">Costo merc.</th><th class="mono">Utilidad bruta</th><th class="mono">Gastos operativos</th><th class="mono">Sueldos / IPS</th><th class="mono">Res. operativo</th><th class="mono">Costo financiero</th><th class="mono">Utilidad neta</th><th class="mono">Margen neto</th></tr>' +
+    yr.map(function(r){
+      const o = rr[r.ym]||{}, sel = r.ym===ym;
+      return '<tr'+(sel?' class="row-sel"':'')+'><td style="cursor:pointer;" onclick="rtY='+parseInt(r.ym.slice(0,4),10)+';rtM='+(parseInt(r.ym.slice(5),10)-1)+';renderRentab()">'+MESES_ES[parseInt(r.ym.slice(5),10)-1]+'</td><td class="mono">'+inp(r.ym,'v',o.v)+'</td><td class="mono">'+inp(r.ym,'c',o.c, r.comprasAuto?mFmt(r.comprasAuto):'0')+'</td><td class="mono"'+rtNeg(r.ub)+'>'+(r.ventas||r.compras?money(r.ub):'—')+'</td><td class="mono">'+inp(r.ym,'g',o.g, r.gastosAuto?mFmt(Math.round(r.gastosAuto)):'0')+'</td><td class="mono">'+inp(r.ym,'s',o.s)+'</td><td class="mono"'+rtNeg(r.ro)+'>'+(r.ventas?money(r.ro):'—')+'</td><td class="mono">'+rtMoney(Math.round(r.fin))+'</td><td class="mono"'+rtNeg(r.un)+'>'+(r.ventas?money(Math.round(r.un)):'—')+'</td><td class="mono">'+rtPct(r.un,r.ventas)+'</td></tr>';
+    }).join('') +
+    (function(){ const t = rtSum(yr); return '<tr class="total-row"><td>Total '+rtY+'</td><td class="mono">'+money(t.ventas)+'</td><td class="mono">'+money(t.compras)+'</td><td class="mono">'+money(t.ub)+'</td><td class="mono">'+money(t.gastos-t.sue)+'</td><td class="mono">'+money(t.sue)+'</td><td class="mono">'+money(t.ro)+'</td><td class="mono">'+money(Math.round(t.fin))+'</td><td class="mono">'+money(Math.round(t.un))+'</td><td class="mono">'+rtPct(t.un,t.ventas)+'</td></tr>'; })();
+}
+function rtSet(ym, k, val){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderRentab(); return; }
+  const s = rtStore(), v = mNum(val); s[ym] = s[ym] || {};
+  if(v>0) s[ym][k] = v; else delete s[ym][k];
+  if(!Object.keys(s[ym]).length) delete s[ym];
+  persistCompras(); renderRentab();
+}
+const RT_MESES_ABR = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
+function rtNum(tok){
+  let t = String(tok).replace(/\s/g,'');
+  if(/^-?\d+\.\d{1,2}$/.test(t)) return Math.round(parseFloat(t));
+  t = t.replace(/\./g,'').replace(',','.'); const n = parseFloat(t); return isNaN(n) ? null : Math.round(n);
+}
+function rtParseLine(line){
+  let ym = null, rest = line, m;
+  if((m = line.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/))){ ym = m[3]+'-'+String(+m[2]).padStart(2,'0'); rest = line.replace(m[0],' '); }
+  else if((m = line.match(/(\d{4})-(\d{1,2})(?:-\d{1,2})?/))){ ym = m[1]+'-'+String(+m[2]).padStart(2,'0'); rest = line.replace(m[0],' '); }
+  else if((m = line.match(/(?:^|\s)(\d{1,2})[\/\-](\d{4})(?=\s|$)/))){ ym = m[2]+'-'+String(+m[1]).padStart(2,'0'); rest = line.replace(m[0],' '); }
+  else if((m = line.match(/([A-Za-zÁÉÍÓÚáéíóúñ]{3,})[a-z]*\.?[\s\-\/]*(?:de\s+)?(\d{4}|\d{2})\b/))){
+    const k = normKey(m[1]).slice(0,3), mo = RT_MESES_ABR[k]; if(mo){ const yy = m[2].length===2 ? '20'+m[2] : m[2]; ym = yy+'-'+String(mo).padStart(2,'0'); rest = line.replace(m[0],' '); }
+  }
+  if(!ym) return null;
+  const toks = rest.match(/-?\d[\d.,]*/g); if(!toks) return null;
+  const n = rtNum(toks[toks.length-1]); if(n==null || n<=0) return null;
+  return {ym:ym, v:n};
+}
+function rtParsePaste(text){
+  const by = {}; let n = 0;
+  String(text||'').split(/\r?\n/).forEach(function(l){ if(/total/i.test(l)) return; const r = rtParseLine(l); if(r){ by[r.ym] = (by[r.ym]||0)+r.v; n++; } });
+  return {by:by, n:n};
+}
+function rtOpenPaste(){
+  if(!needFlag('importar','importar datos')) return; if(!canEditKey('comprasEst')) return denyEdit();
+  document.getElementById('rtp-text').value = ''; rtPastePreview(); document.getElementById('rtp-overlay').classList.add('open');
+}
+function rtClosePaste(){ document.getElementById('rtp-overlay').classList.remove('open'); }
+function rtPastePreview(){
+  const p = rtParsePaste(document.getElementById('rtp-text').value), ks = Object.keys(p.by).sort();
+  document.getElementById('rtp-prev').innerHTML = p.n ? ('Detecté <b>'+p.n+'</b> fila(s) en <b>'+ks.length+'</b> mes(es): '+ks.map(function(k){ return MESES_ES[parseInt(k.slice(5),10)-1].slice(0,3)+' '+k.slice(0,4)+' = '+money(p.by[k]); }).join(' · ')) : 'Todavía no detecto filas con fecha y monto.';
+}
+function rtApplyPaste(){
+  const p = rtParsePaste(document.getElementById('rtp-text').value), ks = Object.keys(p.by);
+  if(!ks.length){ appAlert('No encontré filas con fecha (o mes) y monto.'); return; }
+  const campo = document.getElementById('rtp-campo').value, sum = document.getElementById('rtp-modo').value==='sum', s = rtStore();
+  ks.forEach(function(k){ s[k] = s[k] || {}; s[k][campo] = (sum ? (s[k][campo]||0) : 0) + p.by[k]; });
+  persistCompras(); rtClosePaste();
+  const first = ks.sort()[0]; rtY = parseInt(first.slice(0,4),10); rtM = parseInt(first.slice(5),10)-1;
+  renderRentab(); appAlert('Listo: cargué '+ks.length+' mes(es).');
+}
+function rtCopy(){
+  const fm = rtFinMap(), c = rtCalc(rtYm(rtY,rtM), fm);
+  const t = 'Rentabilidad de '+MESES_ES[rtM]+' '+rtY+'\nVentas: '+money(c.ventas)+'\nCompras: '+money(c.compras)+'\nUtilidad bruta: '+money(c.ub)+'\nGastos operativos: '+money(c.gastos)+'\nResultado operativo: '+money(c.ro)+'\nCosto financiero: '+money(Math.round(c.fin))+' (préstamos '+money(c.prest)+', descuentos '+money(Math.round(c.desc))+')\nResultado antes de impuestos: '+money(Math.round(c.ai))+'\nUtilidad neta: '+money(Math.round(c.un))+' ('+rtPct(c.un,c.ventas)+')';
+  const ok = function(){ appAlert('Resumen copiado.'); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function(){ prompt('Copiá el resumen:', t); }); else prompt('Copiá el resumen:', t);
+}
+function rtExport(){
+  if(typeof XLSX==='undefined'){ appAlert('Para armar el Excel hace falta conexión a internet (se carga una librería). Conectate y probá de nuevo.'); return; }
+  const fm = rtFinMap(), yr = rtYearData(fm);
+  const a = [[COMPANY_NAME],['Rentabilidad '+rtY+' (IRE '+rtCfgImp()+' %)'],[],['Mes','Ventas netas','Compras / costo merc.','Utilidad bruta','Gastos operativos','Resultado operativo','Intereses y gastos de préstamos','Costo de descuento de cheques','Gastos bancarios facturados (MIDA)','Otros costos externos','Costo financiero total','Resultado antes de imp.','Impuesto','Utilidad neta','Margen bruto %','Margen neto %']];
+  yr.forEach(function(r){ a.push([MESES_ES[parseInt(r.ym.slice(5),10)-1], r.ventas, r.compras, r.ub, r.gastos, r.ro, Math.round(r.prest), Math.round(r.desc), Math.round(r.fact), Math.round(r.ext), Math.round(r.fin), Math.round(r.ai), Math.round(r.imp), Math.round(r.un), r.ventas>0?+(r.ub/r.ventas*100).toFixed(1):'', r.ventas>0?+(r.un/r.ventas*100).toFixed(1):'']); });
+  const t = rtSum(yr); a.push(['TOTAL', t.ventas, t.compras, t.ub, t.gastos, t.ro, Math.round(t.prest), Math.round(t.desc), Math.round(t.fact), Math.round(t.ext), Math.round(t.fin), Math.round(t.ai), Math.round(t.imp), Math.round(t.un), t.ventas>0?+(t.ub/t.ventas*100).toFixed(1):'', t.ventas>0?+(t.un/t.ventas*100).toFixed(1):'']);
+  const wb = XLSX.utils.book_new(), w = XLSX.utils.aoa_to_sheet(a); w['!cols'] = [{wch:14}].concat(Array(15).fill({wch:20}));
+  XLSX.utils.book_append_sheet(wb, w, 'Rentabilidad'); XLSX.writeFile(wb, 'rentabilidad_'+rtY+'.xlsx');
+}
+
+/* ---------- utilidad real por proveedor / familia (reporte MIDA) ---------- */
+let rtUtilOpen = {};
+function rtUtilStore(){ const s = rtStore(); s._util = s._util || {}; return s._util; }
+function rtXlsRead(buf){
+  let wb = XLSX.read(buf, {type:'array'});
+  const ok = function(w){ const s = w.Sheets[w.SheetNames[0]]; return s && s['!ref']; };
+  if(ok(wb)) return wb;
+  // Algunos .xls de MIDA traen mal el puntero de la hoja: lo corregimos y volvemos a leer
+  const u8 = new Uint8Array(buf), cfb = XLSX.CFB.read(u8, {type:'array'});
+  const e = XLSX.CFB.find(cfb, '/Workbook') || XLSX.CFB.find(cfb, '/Book'); if(!e) return wb;
+  const d = new Uint8Array(e.content), dv = new DataView(d.buffer, d.byteOffset, d.byteLength), ws = [];
+  let p = 0; while(p+4<=d.length){ const t = dv.getUint16(p,true), l = dv.getUint16(p+2,true); if(t===0x809 && dv.getUint16(p+6,true)===0x10) ws.push(p); p += 4+l; }
+  let q = 0, k = 0; while(q+4<=d.length){ const t = dv.getUint16(q,true), l = dv.getUint16(q+2,true); if(t===0x85 && k<ws.length) dv.setUint32(q+4, ws[k++], true); q += 4+l; }
+  return XLSX.read(d, {type:'array'});
+}
+function rtUtilParse(rows){
+  const N = function(x){ return typeof x==='number' ? x : (parseFloat(x)||0); };
+  const mk = function(r, name){ const nc = N(r[10]) || N(r[11]); return {p:String(name).trim(), cant:N(r[6]), costo:N(r[7]), ventas:N(r[8]), cnc:N(r[9]), nc:nc, util:N(r[12])}; };
+  const sup = [], res = {sup:sup, tot:null}; let cur = null;
+  rows.forEach(function(r){
+    if(!r || (typeof r[8]!=='number' && typeof r[7]!=='number')) return;
+    const a = String(r[0]||'').trim(), b = String(r[1]||'').trim(), c = String(r[2]||'').trim();
+    if(a){ cur = mk(r,a); cur.fam = []; sup.push(cur); }
+    else if(b && cur){ cur.fam.push(mk(r,b)); }
+    else if(!b && !c && !a){ res.tot = mk(r,'TOTAL'); }
+  });
+  return res;
+}
+function rtUtilFile(inp){
+  const f = inp.files && inp.files[0]; inp.value = ''; if(!f) return;
+  if(!needFlag('importar','importar archivos')) return; if(!canEditKey('comprasEst')) return denyEdit();
+  if(typeof XLSX==='undefined'){ appAlert('Para leer el Excel hace falta conexión a internet (se carga una librería). Conectate y probá de nuevo.'); return; }
+  const fr = new FileReader();
+  fr.onload = function(){
+    try{
+      const wb = rtXlsRead(fr.result), rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''});
+      const res = rtUtilParse(rows);
+      if(!res.sup.length){ appAlert('No reconocí el formato. Debe ser el reporte "Utilidad por proveedor y familia" de MIDA (proveedor, familia, cantidad, costo, ventas, notas de crédito, utilidad).'); return; }
+      if(!res.tot){ res.tot = res.sup.reduce(function(t,s){ ['cant','costo','ventas','cnc','nc','util'].forEach(function(k){ t[k] += s[k]; }); return t; }, {p:'TOTAL',cant:0,costo:0,ventas:0,cnc:0,nc:0,util:0}); }
+      res.archivo = f.name; res.cargado = todayISOStr(); Object.assign(res, rtUtilDefaultPeriod());
+      appConfirm('Leí '+res.sup.length+' proveedores. Ventas '+money(Math.round(res.tot.ventas))+', utilidad '+money(Math.round(res.tot.util))+'. ¿Guardarlo como reporte del año '+rtY+'? (Reemplaza el que ya hubiera de ese año.)', function(){
+        rtUtilStore()[String(rtY)] = res; persistCompras(); renderRentab();
+      });
+    }catch(e){ console.error(e); appAlert('No pude leer el archivo: '+(e.message||e)); }
+  };
+  fr.readAsArrayBuffer(f);
+}
+function rtUtilPeriod(k, v){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderRentab(); return; }
+  const u = rtUtilStore()[String(rtY)]; if(!u || !/^\d{4}-\d{2}$/.test(v)) return;
+  u[k] = v; persistCompras(); renderRentab();
+}
+function rtUtilDefaultPeriod(){
+  const now = new Date(), cur = now.getFullYear();
+  let hasta = rtY+'-12'; if(rtY===cur){ const m = now.getMonth(); hasta = rtY+'-'+String(Math.max(1,m)).padStart(2,'0'); }
+  return {desde: rtY+'-01', hasta: hasta};
+}
+function rtUtilClear(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  appConfirm('¿Borrar el reporte de utilidad del año '+rtY+'?', function(){ delete rtUtilStore()[String(rtY)]; persistCompras(); renderRentab(); });
+}
+function rtUtilToggle(i){ rtUtilOpen[i] = !rtUtilOpen[i]; renderRentab(); }
+function rtUtilRow(o, cls, name, tot, extra){
+  const vn = o.ventas - o.nc, cn = o.costo - o.cnc;
+  return '<tr'+(cls?' class="'+cls+'"':'')+'>'+name+'<td class="mono">'+money(Math.round(vn))+'</td><td class="mono">'+money(Math.round(cn))+'</td><td class="mono"'+rtNeg(o.util)+'>'+money(Math.round(o.util))+'</td><td class="mono"'+rtNeg(o.util)+'>'+rtPct(o.util,vn)+'</td><td class="mono">'+(cn>0?(o.util/cn*100).toLocaleString('es-PY',{minimumFractionDigits:1,maximumFractionDigits:1})+' %':'—')+'</td><td class="mono">'+rtPct(o.util, tot)+'</td></tr>';
+}
+function renderRentabUtil(yrRows){
+  const box = document.getElementById('rt-util'); if(!box) return;
+  const u = (comprasEst._rent||{})._util && comprasEst._rent._util[String(rtY)];
+  const head = '<h3 style="margin:22px 0 6px;">Utilidad real por proveedor y familia — '+rtY+'</h3>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button class="btn-primary btn-small" onclick="document.getElementById(\'rt-util-file\').click()">📊 Importar reporte "Utilidad por proveedor y familia" (MIDA)</button>' +
+    (u ? '<button class="btn-ghost btn-small" onclick="rtUtilExport()">⬇ Descargar Excel</button><button class="btn-ghost btn-small" onclick="rtUtilClear()">Borrar</button>' : '') + '</div>';
+  if(!u){ box.innerHTML = head + '<p class="modal-sub">Todavía no cargaste el reporte de '+rtY+'. Con él la app usa el <b>costo y la utilidad reales</b> de MIDA (en lugar de las compras) para el resultado del año.</p>'; return; }
+  const per = Object.assign(rtUtilDefaultPeriod(), {desde:u.desde, hasta:u.hasta}), pd = u.desde||per.desde, ph = u.hasta||per.hasta;
+  const t = u.tot, vn = t.ventas - t.nc, cn = t.costo - t.cnc, y = rtSum(yrRows.filter(function(r){ return r.ym>=pd && r.ym<=ph; }));
+  const perTxt = MESES_ES[parseInt(pd.slice(5),10)-1]+' '+pd.slice(0,4)+' a '+MESES_ES[parseInt(ph.slice(5),10)-1]+' '+ph.slice(0,4);
+  const inpS = 'background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:4px 8px;border-radius:5px;';
+  const ro = t.util - y.gastos, ai = ro - y.fin, imp = ai>0 ? ai*rtCfgImp()/100 : 0, un = ai - imp;
+  const L = function(l,v,b){ return '<tr'+(b?' class="total-row"':'')+'><td>'+l+'</td><td class="mono"'+rtNeg(v)+'>'+money(Math.round(v))+'</td><td class="mono">'+rtPct(v,vn)+'</td></tr>'; };
+  const sup = u.sup.slice().sort(function(a,b){ return (b.ventas-b.nc)-(a.ventas-a.nc); });
+  let rows = '';
+  sup.forEach(function(s,i){
+    const open = rtUtilOpen[i], tog = s.fam.length ? '<td><span style="cursor:pointer;" onclick="rtUtilToggle('+i+')">'+(open?'▾':'▸')+' '+escapeHtml(s.p)+'</span></td>' : '<td>'+escapeHtml(s.p)+'</td>';
+    rows += rtUtilRow(s, '', tog, t.util);
+    if(open) s.fam.slice().sort(function(a,b){ return b.util-a.util; }).forEach(function(f){ rows += rtUtilRow(f, '', '<td style="padding-left:28px;color:var(--paper-dim,#aaa);">'+escapeHtml(f.p)+'</td>', t.util); });
+  });
+  rows += rtUtilRow(t, 'total-row', '<td>TOTAL</td>', t.util);
+  box.innerHTML = head + '<p class="modal-sub">Archivo: '+escapeHtml(u.archivo||'')+' · cargado el '+fmtDMY(u.cargado)+'. Ventas y costo netos de notas de crédito. Tocá un proveedor para ver sus familias.</p>' +
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px;">Período que cubre el reporte: desde <input type="month" value="'+pd+'" onchange="rtUtilPeriod(\'desde\',this.value)" style="'+inpS+'"> hasta <input type="month" value="'+ph+'" onchange="rtUtilPeriod(\'hasta\',this.value)" style="'+inpS+'"> <span class="modal-sub" style="margin:0;">Los gastos y el costo financiero se suman solo de ese período, para que todo sea comparable.</span></div>' +
+    '<div class="table-wrap"><table class="data"><tr><th>Concepto ('+perTxt+', datos reales de MIDA)</th><th class="mono">Monto</th><th class="mono">% ventas</th></tr>' +
+    L('Ventas netas (ventas − notas de crédito)', vn) + L('(−) Costo de lo vendido (neto de NC)', -cn) + L('= Utilidad bruta real', t.util, 1) +
+    L('(−) Gastos operativos del período (facturas + sueldos/IPS cargados)', -y.gastos) + L('= Resultado operativo', ro, 1) + L('(−) Costo financiero (según fuente elegida)', -Math.round(y.fin)) +
+    L('= Resultado antes de impuestos', ai, 1) + L('(−) Impuesto a la renta ('+String(rtCfgImp()).replace('.',',')+' %)', -imp) + L('= UTILIDAD NETA DEL PERÍODO', un, 1) + '</table></div>' +
+    (y.gastos>0 ? '' : '<p class="modal-sub">Falta cargar los gastos operativos del período en la tabla de arriba: sin ellos la utilidad neta sale más alta de lo real.</p>') +
+    '<div class="table-wrap" style="margin-top:10px;"><table class="data"><tr><th>Proveedor / familia</th><th class="mono">Ventas netas</th><th class="mono">Costo neto</th><th class="mono">Utilidad</th><th class="mono">Margen s/ventas</th><th class="mono">Markup s/costo</th><th class="mono">% de la utilidad total</th></tr>' + rows + '</table></div>' +
+    '<p class="modal-sub">Margen s/ventas = utilidad ÷ ventas netas. Markup = utilidad ÷ costo (es el % que muestra MIDA). Proveedores con costo en cero o notas de crédito mayores que las ventas (por ejemplo "Servicios") suelen ser servicios o ajustes: revisalos.</p>';
+}
+function rtUtilExport(){
+  if(typeof XLSX==='undefined'){ appAlert('Para armar el Excel hace falta conexión a internet.'); return; }
+  const u = (comprasEst._rent||{})._util && comprasEst._rent._util[String(rtY)]; if(!u) return;
+  const a = [[COMPANY_NAME],['Utilidad por proveedor y familia '+rtY],[],['Proveedor','Familia','Cantidad','Ventas','Notas de crédito','Ventas netas','Costo','Costo NC','Costo neto','Utilidad','Margen s/ventas %','Markup s/costo %']];
+  const row = function(p,f,o){ const vn = o.ventas-o.nc, cn = o.costo-o.cnc; return [p,f,Math.round(o.cant),Math.round(o.ventas),Math.round(o.nc),Math.round(vn),Math.round(o.costo),Math.round(o.cnc),Math.round(cn),Math.round(o.util), vn>0?+(o.util/vn*100).toFixed(1):'', cn>0?+(o.util/cn*100).toFixed(1):'']; };
+  u.sup.slice().sort(function(x,y){ return (y.ventas-y.nc)-(x.ventas-x.nc); }).forEach(function(s){ a.push(row(s.p,'',s)); s.fam.forEach(function(f){ a.push(row('',f.p,f)); }); });
+  a.push(row('TOTAL','',u.tot));
+  const wb = XLSX.utils.book_new(), w = XLSX.utils.aoa_to_sheet(a); w['!cols'] = [{wch:36},{wch:26}].concat(Array(10).fill({wch:18}));
+  XLSX.utils.book_append_sheet(wb, w, 'Utilidad'); XLSX.writeFile(wb, 'utilidad_proveedor_familia_'+rtY+'.xlsx');
+}
+
+/* ---------- gastos operativos desde el libro de compras de MIDA ---------- */
+const RT_FIN_RE = /banco|bank|financiera|finexpar|ahorro y pr[eé]stamo|cooperativa|casa de cambio|sudameris|\bitau\b|\bgnb\b|continental|familiar s|fomento|interfisa|\bbcp\b|\bbnf\b/i;
+function rtGastStore(){ const s = rtStore(); s._gast = s._gast || {sup:{}, cls:{}}; s._gast.sup = s._gast.sup || {}; s._gast.cls = s._gast.cls || {}; return s._gast; }
+function rtGastClsOf(name){ const g = (comprasEst._rent||{})._gast; const c = g && g.cls && g.cls[normKey(name)]; return c || (RT_FIN_RE.test(name) ? 'fin' : 'op'); }
+function rtGastAdd(map){
+  const g = (comprasEst._rent||{})._gast; if(!g || !g.sup) return;
+  Object.keys(g.sup).forEach(function(name){
+    const c = rtGastClsOf(name), k = c==='op' ? 'gop' : (c==='fin' ? 'gfin' : 'gexc');
+    Object.keys(g.sup[name]).forEach(function(ym){ map[ym] = map[ym] || {prest:0,desc:0,ext:0,gop:0,gfin:0,gexc:0}; map[ym][k] += g.sup[name][ym]; });
+  });
+}
+function rtSerialYm(v){
+  if(v instanceof Date) return v.getUTCFullYear()+'-'+String(v.getUTCMonth()+1).padStart(2,'0');
+  if(typeof v==='number' && v>20000){ const d = new Date(Math.round((v-25569)*86400000)); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'); }
+  const m = String(v||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if(m) return m[3]+'-'+String(+m[2]).padStart(2,'0');
+  return null;
+}
+function rtGastParse(rows){
+  let h = -1; for(let i=0;i<Math.min(rows.length,15);i++){ const t = rows[i].map(function(c){ return normKey(String(c)); }); if(t.indexOf('proveedor')>=0 && t.some(function(x){ return x.indexOf('gravada')===0; })){ h = i; break; } }
+  if(h<0) return null;
+  const hd = rows[h].map(function(c){ return normKey(String(c)).replace(/\s+/g,' '); });
+  const ix = function(re){ for(let i=0;i<hd.length;i++) if(re.test(hd[i])) return i; return -1; };
+  const ci = {f:ix(/^fecha/), p:ix(/^proveedor/), d:ix(/^documento/), ex:ix(/^exenta/), g5:ix(/^gravada 5/), g10:ix(/^gravada 10/)};
+  if(ci.f<0||ci.p<0||ci.g10<0) return null;
+  const N = function(x){ return typeof x==='number' ? x : (parseFloat(x)||0); };
+  const sup = {}, imp = {n:0}; let n = 0, fmin = '9999', fmax = '0000';
+  for(let i=h+1;i<rows.length;i++){
+    const r = rows[i], ym = rtSerialYm(r[ci.f]), name = String(r[ci.p]||'').trim(); if(!ym || !name) continue;
+    const doc = String(r[ci.d]||''); if(/liq\.?\s*despacho/i.test(doc)){ imp.n++; continue; }
+    let net = N(r[ci.ex]) + N(r[ci.g5]) + N(r[ci.g10]); if(/nota/i.test(doc)) net = -Math.abs(net);
+    if(!net) continue; n++; if(ym<fmin) fmin = ym; if(ym>fmax) fmax = ym;
+    sup[name] = sup[name] || {}; sup[name][ym] = (sup[name][ym]||0) + net;
+  }
+  return n ? {sup:sup, n:n, desde:fmin, hasta:fmax, imp:imp.n} : null;
+}
+function rtGastFile(inp){
+  const f = inp.files && inp.files[0]; inp.value = ''; if(!f) return;
+  if(!needFlag('importar','importar archivos')) return; if(!canEditKey('comprasEst')) return denyEdit();
+  if(typeof XLSX==='undefined'){ appAlert('Para leer el Excel hace falta conexión a internet (se carga una librería). Conectate y probá de nuevo.'); return; }
+  const fr = new FileReader();
+  fr.onload = function(){
+    try{
+      const wb = rtXlsRead(fr.result), res = rtGastParse(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''}));
+      if(!res){ appAlert('No reconocí el formato. Debe ser el libro de compras / gastos de MIDA (con Fecha, Proveedor, Exenta, Gravada 5% y Gravada 10%).'); return; }
+      const tot = Object.keys(res.sup).reduce(function(s,k){ return s + Object.keys(res.sup[k]).reduce(function(a,m){ return a+res.sup[k][m]; },0); },0);
+      appConfirm('Leí '+res.n+' facturas de '+Object.keys(res.sup).length+' proveedores ('+res.desde+' a '+res.hasta+'), Gs. '+Math.round(tot).toLocaleString('es-PY')+' sin IVA. Los meses que ya tenías cargados de ese período se reemplazan. ¿Cargar?', function(){
+        const g = rtGastStore(), months = {};
+        Object.keys(res.sup).forEach(function(k){ Object.keys(res.sup[k]).forEach(function(m){ months[m] = 1; }); });
+        Object.keys(g.sup).forEach(function(k){ Object.keys(months).forEach(function(m){ delete g.sup[k][m]; }); if(!Object.keys(g.sup[k]).length) delete g.sup[k]; });
+        Object.keys(res.sup).forEach(function(k){ g.sup[k] = Object.assign(g.sup[k]||{}, res.sup[k]); });
+        g.archivo = f.name; g.cargado = todayISOStr(); g.desde = res.desde; g.hasta = res.hasta;
+        persistCompras(); renderRentab();
+      });
+    }catch(e){ console.error(e); appAlert('No pude leer el archivo: '+(e.message||e)); }
+  };
+  fr.readAsArrayBuffer(f);
+}
+function rtGastClear(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  appConfirm('¿Borrar el reporte de gastos cargado? (No toca lo que cargaste a mano.)', function(){ delete rtStore()._gast; persistCompras(); renderRentab(); });
+}
+let rtGastNames = [];
+function rtGastSetCls(i, v){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderRentab(); return; }
+  const n = rtGastNames[i]; if(n==null) return; const g = rtGastStore(), k = normKey(n);
+  if(v===(RT_FIN_RE.test(n)?'fin':'op')) delete g.cls[k]; else g.cls[k] = v;
+  persistCompras(); renderRentab();
+}
+function renderRentabGast(yrRows){
+  const box = document.getElementById('rt-gast'); if(!box) return;
+  const g = (comprasEst._rent||{})._gast, editable = canEditKey('comprasEst');
+  const head = '<h3 style="margin:22px 0 6px;">Gastos operativos — libro de compras de MIDA</h3><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button class="btn-primary btn-small" onclick="document.getElementById(\'rt-gast-file\').click()">📥 Importar gastos (MIDA)</button>' + (g && g.sup && Object.keys(g.sup).length ? '<button class="btn-ghost btn-small" onclick="rtGastClear()">Borrar</button>' : '') + '</div>';
+  if(!g || !g.sup || !Object.keys(g.sup).length){ box.innerHTML = head + '<p class="modal-sub">Todavía no cargaste el reporte de gastos. Al importarlo, los gastos operativos de cada mes se completan solos en la tabla del año (sin IVA).</p>'; return; }
+  const yr = String(rtY), names = Object.keys(g.sup), tot = {op:0, fin:0, exc:0};
+  const rows = names.map(function(n){ const c = rtGastClsOf(n); let t = 0; Object.keys(g.sup[n]).forEach(function(m){ if(m.slice(0,4)===yr) t += g.sup[n][m]; }); tot[c] += t; return {n:n, c:c, t:t}; }).filter(function(r){ return r.t!==0; }).sort(function(a,b){ return b.t-a.t; });
+  rtGastNames = rows.slice(0,60).map(function(r){ return r.n; });
+  const calc = rtSum(yrRows.filter(function(r){ return r.ym>=(g.desde||'0') && r.ym<=(g.hasta||'9'); }));
+  box.innerHTML = head + '<p class="modal-sub">Archivo: '+escapeHtml(g.archivo||'')+' · cargado el '+fmtDMY(g.cargado)+' · período '+g.desde+' a '+g.hasta+'. Se toma el importe <b>sin IVA</b> (exenta + gravada 5 % + gravada 10 %). Las liquidaciones de despacho (importación) no se cuentan como gasto.</p>' +
+    '<div class="stats"><div class="stat"><div class="stat-label">Gastos operativos '+rtY+'</div><div class="stat-value">'+money(Math.round(tot.op))+'</div><div class="stat-sub">Se restan de la utilidad</div></div>' +
+    '<div class="stat"><div class="stat-label">Facturado por bancos y financieras</div><div class="stat-value">'+money(Math.round(tot.fin))+'</div><div class="stat-sub">Se cuenta como costo financiero, no como gasto operativo (según la fuente elegida abajo)</div></div>' +
+    '<div class="stat"><div class="stat-label">Excluido (no es gasto)</div><div class="stat-value">'+money(Math.round(tot.exc))+'</div><div class="stat-sub">Lo que marques como "No es gasto"</div></div></div>' +
+    '<div style="margin:10px 0;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><b>Costo financiero: tomar de</b> <select onchange="rtSetFinSrc(this.value)" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;"><option value="fact"'+(rtFinSrc()==='fact'?' selected':'')+'>Facturas de bancos del reporte (recomendado)</option><option value="app"'+(rtFinSrc()==='app'?' selected':'')+'>Cálculo de la app (préstamos + descuentos de cheques)</option><option value="ambos"'+(rtFinSrc()==='ambos'?' selected':'')+'>Ambos sumados</option></select></div>' +
+    '<p class="modal-sub">En '+rtY+' (período del reporte): facturado por bancos <b>'+money(Math.round(tot.fin))+'</b> · cálculo de la app (préstamos + descuentos) <b>'+money(Math.round(calc.prestApp+calc.descApp))+'</b>. Con "Facturas de bancos", los meses que el reporte no cubre (por ejemplo diciembre) usan el cálculo de la app. Usá "Ambos sumados" solo si las facturas de bancos NO incluyen lo que cargaste en Préstamos y Descuentos.</p>' +
+    '<div class="table-wrap" style="margin-top:8px;"><table class="data"><tr><th>Proveedor (mayores del año)</th><th class="mono">Total '+rtY+' sin IVA</th><th>Cómo lo cuento</th></tr>' +
+    rows.slice(0,60).map(function(r,i){
+      const opt = function(v,l){ return '<option value="'+v+'"'+(r.c===v?' selected':'')+'>'+l+'</option>'; };
+      return '<tr><td>'+escapeHtml(r.n)+'</td><td class="mono">'+money(Math.round(r.t))+'</td><td><select '+(editable?'':'disabled ')+'onchange="rtGastSetCls('+i+',this.value)" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:4px 8px;border-radius:5px;">'+opt('op','Gasto operativo')+opt('fin','Financiero (banco)')+opt('exc','No es gasto')+'</select></td></tr>';
+    }).join('') + '</table></div>' +
+    '<p class="modal-sub">Revisá que cada proveedor esté bien clasificado: por ejemplo, si alguno es compra de mercadería, fletes que ya computás en el costo o una empresa del grupo, marcalo como "No es gasto".</p>';
+}
+
+/* ---------- otros descuentos / costos bancarios externos ---------- */
+function rtExtList(){ return ((comprasEst._rent||{})._ext) || []; }
+function rtExtAdd(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  const ym = document.getElementById('rtx-mes').value, con = document.getElementById('rtx-con').value.trim(), m = mNum(document.getElementById('rtx-monto').value);
+  if(!/^\d{4}-\d{2}$/.test(ym)){ appAlert('Elegí el mes.'); return; } if(!(m>0)){ appAlert('Poné el monto del costo.'); return; }
+  const s = rtStore(); s._ext = s._ext || []; s._ext.push({id:'x'+Date.now().toString(36)+Math.floor(Math.random()*1000), ym:ym, con:con, monto:m});
+  document.getElementById('rtx-con').value = ''; document.getElementById('rtx-monto').value = '';
+  persistCompras(); renderRentab();
+}
+function rtExtDel(id){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  appConfirm('¿Borrar este costo?', function(){ const s = rtStore(); s._ext = (s._ext||[]).filter(function(x){ return x.id!==id; }); persistCompras(); renderRentab(); });
+}
+function renderRentabExt(){
+  const box = document.getElementById('rt-ext'); if(!box) return;
+  const ed = canEditKey('comprasEst'), yr = String(rtY), list = rtExtList().filter(function(x){ return x.ym.slice(0,4)===yr; }).sort(function(a,b){ return a.ym.localeCompare(b.ym); });
+  const old = document.getElementById('rtx-mes'), keepMes = old ? old.value : '', keepCon = document.getElementById('rtx-con') ? document.getElementById('rtx-con').value : '', keepM = document.getElementById('rtx-monto') ? document.getElementById('rtx-monto').value : '';
+  const inpS = 'background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;';
+  box.innerHTML = '<h3 style="margin:22px 0 6px;">Otros descuentos y costos bancarios externos</h3>' +
+    '<p class="modal-sub">Para costos financieros que no están en Préstamos ni en Descuentos de cheques: descuentos hechos fuera de la app, intereses de otras financieras, comisiones, sobregiros, costo de cheques diferidos con terceros, etc. Se suman al costo financiero del mes.</p>' +
+    (ed ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><input type="month" id="rtx-mes" value="'+(keepMes||rtYm(rtY,rtM))+'" style="'+inpS+'"><input type="text" id="rtx-con" value="'+escapeHtml(keepCon)+'" placeholder="Detalle (banco / financiera / motivo)" style="'+inpS+'min-width:260px;"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="rtx-monto" value="'+escapeHtml(keepM)+'" placeholder="Costo en Gs." style="'+inpS+'width:160px;text-align:right;"><button class="btn-primary btn-small" onclick="rtExtAdd()">+ Agregar</button></div>' : '') +
+    (list.length ? '<div class="table-wrap"><table class="data"><tr><th>Mes</th><th>Detalle</th><th class="mono">Costo</th><th></th></tr>' + list.map(function(x){ return '<tr><td>'+MESES_ES[parseInt(x.ym.slice(5),10)-1]+' '+x.ym.slice(0,4)+'</td><td>'+escapeHtml(x.con||'—')+'</td><td class="mono">'+money(x.monto)+'</td><td>'+(ed?'<button class="btn-ghost btn-small" onclick="rtExtDel(\''+x.id+'\')">✕</button>':'')+'</td></tr>'; }).join('') + '<tr class="total-row"><td>Total '+rtY+'</td><td></td><td class="mono">'+money(list.reduce(function(s,x){ return s+x.monto; },0))+'</td><td></td></tr></table></div>' : '<p class="modal-sub">No cargaste costos externos en '+rtY+'.</p>');
+}
+
+/* ---------- sueldos e IPS (no vienen en el libro de compras) ---------- */
+function rtSueFill(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  const m = mNum(document.getElementById('rts-monto').value); if(!(m>0)){ appAlert('Poné el monto mensual de sueldos e IPS.'); return; }
+  const g = (comprasEst._rent||{})._gast, now = new Date(), hasta = (g && g.hasta && g.hasta.slice(0,4)===String(rtY)) ? g.hasta : (rtY===now.getFullYear() ? rtYm(rtY, Math.max(0,now.getMonth()-1)) : rtYm(rtY,11));
+  const s = rtStore(); let n = 0;
+  for(let i=0;i<12;i++){ const ym = rtYm(rtY,i); if(ym>hasta) break; s[ym] = s[ym] || {}; if(!(s[ym].s>0)){ s[ym].s = m; n++; } }
+  persistCompras(); renderRentab(); appAlert('Listo: cargué '+money(m)+' en '+n+' mes(es) (hasta '+MESES_ES[parseInt(hasta.slice(5),10)-1]+'). Los meses que ya tenían dato quedaron como estaban; podés ajustar cada mes en la tabla.');
+}
+function renderRentabSue(){
+  const box = document.getElementById('rt-sue'); if(!box) return; const ed = canEditKey('comprasEst');
+  const keep = document.getElementById('rts-monto') ? document.getElementById('rts-monto').value : '';
+  const tot = rtSum(rtYearData(rtFinMap()).map(function(r){ return {sue:r.sue}; }).map(function(r){ return Object.assign({ventas:0,compras:0,gastos:0,ub:0,ro:0,prest:0,desc:0,fact:0,prestApp:0,descApp:0,ext:0,fin:0,ai:0,imp:0,un:0}, r); }));
+  box.innerHTML = '<h3 style="margin:22px 0 6px;">Sueldos e IPS (no vienen en el libro de compras)</h3><p class="modal-sub">Los sueldos, el aporte patronal de IPS y similares no tienen factura, así que no están en el reporte de gastos. Cargá el monto mensual aproximado y la app lo suma como gasto en cada mes (también podés ajustar mes por mes en la columna "Sueldos / IPS" de la tabla del año). Cargado en '+rtY+': <b>'+money(tot.sue||0)+'</b>.</p>' +
+    (ed ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="rts-monto" value="'+escapeHtml(keep)+'" placeholder="Monto mensual (Gs.)" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;width:180px;text-align:right;"><button class="btn-primary btn-small" onclick="rtSueFill()">Cargar en los meses sin dato</button></div>' : '');
 }
 
 /* ---------- necesidad del mes (sin préstamos) ---------- */
@@ -7208,7 +7764,7 @@ function saveCuota(e){
    ===================================================================== */
 const SECTIONS = {
   flujo:     {icon:'💵', title:'Flujo de caja', desc:'Lo que hay que pagar cada día: cuotas de préstamos, cheques y otros pagos.', tabs:['flujo','pagos','priority']},
-  finanzas:  {icon:'🏦', title:'Finanzas', desc:'Deuda general, cheques por marca y por empresa, en qué se gasta, préstamos y costo financiero.', tabs:['deudames','gastos','loans','bank','month','stats','descuentos','cheqgrupo','proyec']},
+  finanzas:  {icon:'🏦', title:'Finanzas', desc:'Deuda general, cheques por marca y por empresa, en qué se gasta, préstamos y costo financiero.', tabs:['deudames','gastos','loans','bank','month','stats','descuentos','cheqgrupo','proyec','rentab']},
   cobranzas: {icon:'🧾', title:'Cobranzas', desc:'Seguimiento de lo que deben los clientes por vendedor y estimación de lo que se va a recaudar.', tabs:['cobranzas','cobest','cobsup']},
   inventario:{icon:'📦', title:'Inventario', desc:'Efectividad de los inventarios por marca y si se llega a la meta para el pago.', tabs:['invefec','invhist','invcfg']},
   ventas:    {icon:'📈', title:'Ventas', desc:'Sección preparada para definir juntos qué querés ver.', tabs:['ventas'], soon:true},

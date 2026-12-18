@@ -587,6 +587,7 @@
         <label>Impuesto a la renta (IRE) %: <input type="text" inputmode="decimal" id="rt-imp" autocomplete="off" onchange="rtSetImp(this.value)" style="width:70px;text-align:right;background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;"></label>
         <span class="modal-sub" style="margin:0;">Solo se aplica si el resultado antes de impuestos es positivo.</span>
       </div>
+      <p class="modal-sub" id="rt-pl-note" style="margin:6px 0;"></p>
       <div class="table-wrap"><table class="data" id="rt-pl"></table></div>
       <h3 style="margin:18px 0 6px;" id="rt-year-title"></h3>
       <div style="display:flex;gap:8px;margin-bottom:6px;"><button class="btn-ghost btn-small" onclick="rtShiftYear(-1)">‹ Año anterior</button><button class="btn-ghost btn-small" onclick="rtShiftYear(1)">Año siguiente ›</button></div>
@@ -5278,6 +5279,15 @@ function rtMoney(v){ return v ? money(v) : '—'; }
 function rtYearData(fm){
   const rows = []; for(let m=0;m<12;m++) rows.push(rtCalc(rtYm(rtY,m), fm)); return rows;
 }
+function rtAccum(yr){
+  const u = (comprasEst._rent||{})._util && comprasEst._rent._util[String(rtY)];
+  if(!u){ return {tot: rtSum(yr.slice(0, rtM+1)), label:'Acumulado '+rtY, real:false}; }
+  const per = rtUtilDefaultPeriod(), pd = u.desde||per.desde, ph = u.hasta||per.hasta;
+  const t = rtSum(yr.filter(function(r){ return r.ym>=pd && r.ym<=ph; }));
+  t.ventas = u.tot.ventas - u.tot.nc; t.compras = u.tot.costo - u.tot.cnc; t.ub = u.tot.util;
+  t.ro = t.ub - t.gastos; t.ai = t.ro - t.fin; t.imp = t.ai>0 ? t.ai*rtCfgImp()/100 : 0; t.un = t.ai - t.imp;
+  return {tot:t, real:true, label:'Acumulado '+MESES_ES[parseInt(pd.slice(5),10)-1].slice(0,3)+'–'+MESES_ES[parseInt(ph.slice(5),10)-1].slice(0,3)+' '+rtY+' (datos reales MIDA)'};
+}
 function rtSafeRender(id, fn){
   try{ fn(); }catch(e){ console.error('Rentabilidad '+id, e); const b = document.getElementById(id); if(b) b.innerHTML = '<p class="modal-sub" style="color:var(--rust,#d9776a);">No pude mostrar esta sección: '+escapeHtml(String((e && e.message) || e))+'. Mandame este mensaje para corregirlo.</p>'; }
 }
@@ -5285,16 +5295,18 @@ function renderRentab(){
   rtSafeRender('rt-sue', renderRentabSue); rtSafeRender('rt-ext', renderRentabExt);
   rtSafeRender('rt-util', function(){ renderRentabUtil(rtYearData(rtFinMap())); }); rtSafeRender('rt-gast', function(){ renderRentabGast(rtYearData(rtFinMap())); });
   const fm = rtFinMap(), editable = canEditKey('comprasEst');
-  const ym = rtYm(rtY,rtM), cur = rtCalc(ym, fm), yr = rtYearData(fm), tot = rtSum(yr.slice(0, rtM+1));
+  const ym = rtYm(rtY,rtM), cur = rtCalc(ym, fm), yr = rtYearData(fm), acc = rtAccum(yr), tot = acc.tot;
   document.getElementById('rt-month-label').textContent = MESES_ES[rtM]+' '+rtY;
   document.getElementById('rt-imp').value = String(rtCfgImp()).replace('.',',');
   document.getElementById('rt-summary').innerHTML =
     '<div class="stat"><div class="stat-label">Ventas del mes</div><div class="stat-value">'+(cur.ventas?money(cur.ventas):'Sin cargar')+'</div><div class="stat-sub">Compras: '+money(cur.compras)+'</div></div>' +
     '<div class="stat"><div class="stat-label">Resultado operativo</div><div class="stat-value"'+rtNeg(cur.ro)+'>'+money(cur.ro)+'</div><div class="stat-sub">Margen operativo '+rtPct(cur.ro,cur.ventas)+'</div></div>' +
     '<div class="stat"><div class="stat-label">Costo financiero del mes</div><div class="stat-value">'+money(cur.fin)+'</div><div class="stat-sub">Préstamos '+money(cur.prest)+' · Descuentos '+money(Math.round(cur.desc))+(cur.fact?' · Facturas bancos '+money(Math.round(cur.fact)):'')+(cur.ext?' · Externos '+money(cur.ext):'')+'</div></div>' +
+    (acc.real ? '<div class="stat alert"><div class="stat-label">Utilidad neta acumulada (MIDA)</div><div class="stat-value"'+rtNeg(tot.un)+'>'+money(Math.round(tot.un))+'</div><div class="stat-sub">'+acc.label.replace('Acumulado ','')+' · margen neto '+rtPct(tot.un,tot.ventas)+'</div></div>' : '') +
     '<div class="stat alert"><div class="stat-label">Utilidad neta del mes</div><div class="stat-value"'+rtNeg(cur.un)+'>'+money(cur.un)+'</div><div class="stat-sub">Margen neto '+rtPct(cur.un,cur.ventas)+'</div></div>';
   const L = function(label, a, b, opt){ opt = opt||{}; return '<tr'+(opt.total?' class="total-row"':'')+'><td>'+label+'</td><td class="mono"'+rtNeg(a)+'>'+(opt.blank?'':money(Math.round(a)))+'</td><td class="mono">'+(opt.noPct?'':rtPct(a,cur.ventas))+'</td><td class="mono"'+rtNeg(b)+'>'+money(Math.round(b))+'</td><td class="mono">'+(opt.noPct?'':rtPct(b,tot.ventas))+'</td></tr>'; };
-  document.getElementById('rt-pl').innerHTML = '<tr><th>Concepto</th><th class="mono">'+MESES_ES[rtM]+' '+rtY+'</th><th class="mono">% ventas</th><th class="mono">Acumulado '+rtY+'</th><th class="mono">% ventas</th></tr>' +
+  document.getElementById('rt-pl-note').innerHTML = acc.real ? 'La columna <b>acumulada</b> usa las ventas y el costo reales del reporte de MIDA (enero a noviembre). El reporte no viene mes por mes, por eso la columna del mes puede mostrar ventas en cero: para ver cada mes necesito el reporte de utilidad filtrado por mes.' : '';
+  document.getElementById('rt-pl').innerHTML = '<tr><th>Concepto</th><th class="mono">'+MESES_ES[rtM]+' '+rtY+'</th><th class="mono">% ventas</th><th class="mono">'+acc.label+'</th><th class="mono">% ventas</th></tr>' +
     L('Ventas netas', cur.ventas, tot.ventas) +
     L('(−) Compras / costo de mercadería'+(cur.comprasManual?' <span class="pill">manual</span>':''), -cur.compras, -tot.compras) +
     L('= Utilidad bruta', cur.ub, tot.ub, {total:true}) +

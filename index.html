@@ -449,6 +449,8 @@
       </div>
       <div class="stat-grid" id="flujo-summary" style="margin-bottom:20px;"></div>
 
+      <div id="flujo-sim" style="margin-bottom:20px;"></div>
+
       <div class="section-title">Buscar cheque por número</div>
       <p class="modal-sub" style="margin-top:-4px;">Escribí el número de un cheque (o varios, separados por espacio o coma) para ver si ya lo cargaste. Busca en todos los cheques y pagos, también en los ya pagados. También sirve para buscar por proveedor o monto.</p>
       <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
@@ -593,6 +595,7 @@
       <div style="display:flex;gap:8px;margin-bottom:6px;"><button class="btn-ghost btn-small" onclick="rtShiftYear(-1)">‹ Año anterior</button><button class="btn-ghost btn-small" onclick="rtShiftYear(1)">Año siguiente ›</button></div>
       <div class="table-wrap"><table class="data" id="rt-year"></table></div>
       <input type="file" id="rt-util-file" accept=".xls,.xlsx" style="display:none" onchange="rtUtilFile(this)">
+      <div id="rt-nc"></div>
       <div id="rt-sue"></div>
       <div id="rt-ext"></div>
       <div id="rt-util"></div>
@@ -3220,7 +3223,7 @@ function nextBusinessDay(dateISO){
   }
   return d;
 }
-function allObligaciones(){
+function allObligaciones(withSim){
   const items = [];
   loans.forEach(function(l){
     l.cuotas.forEach(function(c){
@@ -3249,6 +3252,11 @@ function allObligaciones(){
       pagoId:p.id, canje:!!p.canje, fijo:!!p.fijoId
     });
   });
+  if(withSim && simOn()){
+    comprasEst._sim.items.forEach(function(x){
+      items.push({fuente:'Cheque', fuenteLabel:'Posible cheque', entidad:x.entidad||comprasEst._sim.nombre||'Posible', detalle:'Posible'+(x.ref?' · Fact. '+x.ref:''), monto:x.monto, capital:x.monto, interes:0, fecha:x.fecha, fechaEfectiva:nextBusinessDay(x.fecha), d:daysUntil(x.fecha), sim:true});
+    });
+  }
   return items;
 }
 function priorityList(entidadFilter){
@@ -3256,11 +3264,12 @@ function priorityList(entidadFilter){
   rows.sort(function(a,b){ return a.d - b.d; });
   return rows;
 }
-function obligacionesByDay(){
+function obligacionesByDay(noSim){
   const map = {};
-  allObligaciones().forEach(function(it){
+  allObligaciones(!noSim).forEach(function(it){
     const key = it.fechaEfectiva || it.fecha;
-    if(!map[key]) map[key] = {fecha:key, total:0, prestamos:0, cheques:0, chequesGrupo:0, otros:0, canjes:0, items:[]};
+    if(!map[key]) map[key] = {fecha:key, total:0, prestamos:0, cheques:0, chequesGrupo:0, otros:0, canjes:0, posibles:0, items:[]};
+    if(it.sim) map[key].posibles += it.monto;
     if(it.canje) map[key].canjes += it.monto;   // el canje SÍ es salida de caja: se suma al total (solo se lo marca/informa aparte)
     map[key].total += it.monto;
     if(it.fuente==='Prestamo') map[key].prestamos += it.monto;
@@ -4448,6 +4457,70 @@ function ckSearch(){
   box.innerHTML = '<div class="ledger"><table class="ltable">'+head+hits.slice(0,80).map(ckRow).join('')+'</table></div>' + (hits.length>80 ? '<p class="modal-sub">Se muestran 80 de '+hits.length+'. Afiná la búsqueda.</p>' : '');
 }
 
+/* ---------- simulación: posibles cheques en el flujo (no son pagos reales) ---------- */
+function simData(){ const s = comprasEst._sim; return (s && Array.isArray(s.items)) ? s : null; }
+function simOn(){ const s = simData(); return !!(s && s.on && s.items.length); }
+function simStore(){ if(!comprasEst._sim || !Array.isArray(comprasEst._sim.items)) comprasEst._sim = {on:false, nombre:'', archivo:'', items:[]}; return comprasEst._sim; }
+function simToggle(v){
+  if(!canEditKey('comprasEst')){ denyEdit(); renderFlujoTab(); return; }
+  simStore().on = !!v; persistCompras(); renderFlujoTab();
+}
+function simClear(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  appConfirm('¿Quitar todos los posibles cheques cargados? (No toca tus pagos reales.)', function(){ delete comprasEst._sim; persistCompras(); renderFlujoTab(); });
+}
+function simPickFile(){ if(!needFlag('importar','importar archivos')) return; if(!canEditKey('comprasEst')) return denyEdit(); document.getElementById('sim-file').click(); }
+function simParse(rows){
+  let h = -1, cols = [], ref = -1;
+  for(let i=0;i<Math.min(rows.length,20);i++){
+    const r = rows[i]||[], cc = [];
+    r.forEach(function(v,j){ const t = normHdr(v); const m = t && t.match(/^cheque\s*(\d+)$/); if(m) cc.push(j); });
+    if(cc.length){ h = i; cols = cc; r.forEach(function(v,j){ if(/factura|referencia|documento/.test(normHdr(v)||'') && ref<0) ref = j; }); break; }
+  }
+  if(h<0) return null;
+  const out = [];
+  for(let i=h+1;i<rows.length;i++){
+    const r = rows[i]||[], rf = ref>=0 ? String(r[ref]||'').trim() : '';
+    if(!rf && !cols.some(function(j){ return invNum(r[j])>0; })) continue;
+    cols.forEach(function(j){
+      const m = invNum(r[j]), f = planDateISO(r[j+1]);
+      if(m>0 && f) out.push({id:'sm'+i+'_'+j, fecha:f, monto:Math.round(m), ref:rf});
+    });
+  }
+  return out;
+}
+function simFile(inp){
+  const f = inp.files && inp.files[0]; inp.value = ''; if(!f) return;
+  if(typeof XLSX==='undefined'){ appAlert('Para leer el Excel hace falta conexión a internet (se carga una librería). Conectate y probá de nuevo.'); return; }
+  const fr = new FileReader();
+  fr.onload = function(){
+    try{
+      const wb = XLSX.read(fr.result, {type:'array'}); let items = null;
+      for(let k=0;k<wb.SheetNames.length && !(items && items.length);k++) items = simParse(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], {header:1, defval:''}));
+      if(!items || !items.length){ appAlert('No encontré cheques con fecha y monto. Tiene que haber columnas "CHEQUE 1", "FECHA", "CHEQUE 2", "FECHA"…'); return; }
+      const nombre = planGuessBrand(f.name) || 'Posible cheque', total = items.reduce(function(s,x){ return s+x.monto; },0);
+      const fechas = items.map(function(x){ return x.fecha; }).sort();
+      appConfirm('Leí '+items.length+' posibles cheques de '+nombre+' por '+money(total)+' ('+formatDate(fechas[0])+' al '+formatDate(fechas[fechas.length-1])+'). No se cargan como pagos: solo se muestran en el flujo para simular. ¿Cargar?', function(){
+        const s = simStore(); s.items = items.map(function(x){ return Object.assign({entidad:nombre}, x); }); s.nombre = nombre; s.archivo = f.name; s.on = true; s.cargado = todayISOStr();
+        persistCompras(); setFlujoDate(fechas[0]); renderFlujoTab();
+      });
+    }catch(e){ console.error(e); appAlert('No pude leer el archivo: '+(e.message||e)); }
+  };
+  fr.readAsArrayBuffer(f);
+}
+function renderFlujoSim(){
+  const box = document.getElementById('flujo-sim'); if(!box) return;
+  const s = simData(), ed = canEditKey('comprasEst'), on = simOn();
+  let h = '<div class="section-title">Simulación: posibles cheques</div><p class="modal-sub" style="margin-top:-4px;">Cargá un Excel de cheques que todavía no son oficiales para ver cómo quedarían los días, semanas y meses del flujo. <b>No se guardan como pagos</b>: son solo una simulación y se pueden apagar o quitar cuando quieras.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;"><button class="btn-primary btn-small" onclick="simPickFile()">📥 Cargar posibles cheques (Excel)</button>';
+  if(s && s.items.length){
+    const tot = s.items.reduce(function(a,x){ return a+x.monto; },0), fs = s.items.map(function(x){ return x.fecha; }).sort();
+    h += '<label style="font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" '+(on?'checked ':'')+(ed?'':'disabled ')+'onchange="simToggle(this.checked)"> <b>Mostrar en el flujo</b></label><button class="btn-ghost btn-small" onclick="simClear()">Quitar posibles</button></div>' +
+      '<p class="modal-sub" style="margin:4px 0;">'+escapeHtml(s.nombre||'Posibles')+': <b>'+s.items.length+'</b> cheques por <b>'+money(tot)+'</b> · del '+formatDate(fs[0])+' al '+formatDate(fs[fs.length-1])+' · archivo '+escapeHtml(s.archivo||'')+'.'+(on?' <span class="badge badge-warn">SIMULACIÓN ACTIVA</span> Los totales de abajo ya incluyen estos posibles cheques; en el detalle del día aparecen marcados como "Posible".':' Está apagada: el flujo muestra solo lo oficial.')+'</p>';
+  } else h += '</div>';
+  h += '<input type="file" id="sim-file" accept=".xlsx,.xls" style="display:none" onchange="simFile(this)">';
+  box.innerHTML = h;
+}
+
 /* ---------- resumen semanal (sin préstamos) ---------- */
 function flujoWeekData(){
   const sel = new Date(flujoSelectedDate+'T00:00:00');
@@ -4455,7 +4528,7 @@ function flujoWeekData(){
   const mon = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate()-off);
   const byDay = {}; obligacionesByDay().forEach(function(d){ byDay[d.fecha]=d; });
   const NOM = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-  const rows = []; let total = 0;
+  const rows = []; let total = 0, totalPos = 0;
   for(let i=0;i<7;i++){
     const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate()+i);
     const iso = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -4463,12 +4536,13 @@ function flujoWeekData(){
     const monto = dd ? dd.cheques+dd.chequesGrupo+dd.otros : 0;
     if(i>=5 && monto===0) continue; // fin de semana solo si tiene montos
     total += monto;
-    rows.push({iso:iso, nombre:NOM[i], monto:monto, feriado:isHolidayISO(iso)});
+    const pos = dd ? dd.posibles : 0; totalPos += pos;
+    rows.push({iso:iso, nombre:NOM[i], monto:monto, pos:pos, feriado:isHolidayISO(iso)});
   }
   const last = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate()+6);
   const lastISO = last.getFullYear()+'-'+String(last.getMonth()+1).padStart(2,'0')+'-'+String(last.getDate()).padStart(2,'0');
   const monISO = mon.getFullYear()+'-'+String(mon.getMonth()+1).padStart(2,'0')+'-'+String(mon.getDate()).padStart(2,'0');
-  return {rows:rows, total:total, desde:monISO, hasta:lastISO};
+  return {rows:rows, total:total, totalPos:totalPos, desde:monISO, hasta:lastISO};
 }
 function shiftFlujoWeek(delta){
   const d = new Date(flujoSelectedDate+'T00:00:00'); d.setDate(d.getDate()+7*delta);
@@ -4478,14 +4552,14 @@ function renderFlujoWeek(){
   const w = flujoWeekData();
   document.getElementById('flujo-week-label').textContent = formatDate(w.desde).slice(0,5)+' al '+formatDate(w.hasta).slice(0,5);
   document.getElementById('flujo-week-table').innerHTML =
-    '<tr><th>Día</th><th class="mono">Fecha</th><th class="mono">Total a pagar</th></tr>' +
+    '<tr><th>Día</th><th class="mono">Fecha</th><th class="mono">Total a pagar</th>'+(simOn()?'<th class="mono">Incluye posibles</th>':'')+'</tr>' +
     w.rows.map(function(r){
       return '<tr style="cursor:pointer;'+(r.iso===flujoSelectedDate?'background:var(--ink-800);':'')+'" onclick="setFlujoDate(\''+r.iso+'\')">' +
         '<td>'+r.nombre+(r.feriado?' <span class="pill">Feriado</span>':'')+'</td>' +
         '<td class="mono">'+formatDate(r.iso)+'</td>' +
-        '<td class="mono">'+(r.monto?money(r.monto):'—')+'</td></tr>';
+        '<td class="mono">'+(r.monto?money(r.monto):'—')+'</td>'+(simOn()?'<td class="mono" style="color:var(--amber);">'+(r.pos?money(r.pos):'—')+'</td>':'')+'</tr>';
     }).join('') +
-    '<tr class="total-row"><td colspan="2">Total de la semana</td><td class="mono">'+money(w.total)+'</td></tr>';
+    '<tr class="total-row"><td colspan="2">Total de la semana</td><td class="mono">'+money(w.total)+'</td>'+(simOn()?'<td class="mono" style="color:var(--amber);">'+money(w.totalPos)+'</td>':'')+'</tr>';
 }
 /* ---------- descuento de cheques ---------- */
 function normDesc(o){ return {lineas: (o && Array.isArray(o.lineas)) ? o.lineas : [], items: (o && Array.isArray(o.items)) ? o.items : []}; }
@@ -5265,12 +5339,13 @@ function rtCalc(ym, fm){
   const uPrest = modo==='fact' ? 0 : f.prest, uDesc = modo==='fact' ? 0 : f.desc, uFact = modo==='app' ? 0 : (f.gfin||0);
   const fin = uPrest + uDesc + uFact + (f.ext||0);
   const compras = r.c>0 ? r.c : comprasAuto, ventas = r.v||0, sue = r.s>0 ? r.s : 0, gastos = (r.g>0 ? r.g : (f.gop||0)) + sue;
-  const ub = ventas - compras, ro = ub - gastos, ai = ro - fin;
+  const ncp = rtNcList().filter(function(x){ return x.ym===ym; }).reduce(function(a,x){ return a+(Number(x.monto)||0); },0);
+  const ub = ventas - compras + ncp, ro = ub - gastos, ai = ro - fin;
   const imp = ai>0 ? ai*rtCfgImp()/100 : 0;
-  return {ym:ym, ventas:ventas, compras:compras, comprasAuto:comprasAuto, comprasManual:r.c>0, gastos:gastos, sue:sue, gastosAuto:(f.gop||0), gastosManual:r.g>0, ub:ub, ro:ro, prest:uPrest, desc:uDesc, fact:uFact, modo:modo, prestApp:f.prest, descApp:f.desc, ext:(f.ext||0), fin:fin, ai:ai, imp:imp, un:ai-imp};
+  return {ym:ym, ventas:ventas, compras:compras, comprasAuto:comprasAuto, comprasManual:r.c>0, ncp:ncp, gastos:gastos, sue:sue, gastosAuto:(f.gop||0), gastosManual:r.g>0, ub:ub, ro:ro, prest:uPrest, desc:uDesc, fact:uFact, modo:modo, prestApp:f.prest, descApp:f.desc, ext:(f.ext||0), fin:fin, ai:ai, imp:imp, un:ai-imp};
 }
 function rtSum(list){
-  const o = {ventas:0,compras:0,gastos:0,sue:0,ub:0,ro:0,prest:0,desc:0,fact:0,prestApp:0,descApp:0,ext:0,fin:0,ai:0,imp:0,un:0};
+  const o = {ventas:0,compras:0,ncp:0,gastos:0,sue:0,ub:0,ro:0,prest:0,desc:0,fact:0,prestApp:0,descApp:0,ext:0,fin:0,ai:0,imp:0,un:0};
   list.forEach(function(r){ Object.keys(o).forEach(function(k){ o[k] += r[k]; }); }); return o;
 }
 function rtPct(a,b){ return b>0 ? (a/b*100).toLocaleString('es-PY',{minimumFractionDigits:1,maximumFractionDigits:1})+' %' : '—'; }
@@ -5284,7 +5359,7 @@ function rtAccum(yr){
   if(!u){ return {tot: rtSum(yr.slice(0, rtM+1)), label:'Acumulado '+rtY, real:false}; }
   const per = rtUtilDefaultPeriod(), pd = u.desde||per.desde, ph = u.hasta||per.hasta;
   const t = rtSum(yr.filter(function(r){ return r.ym>=pd && r.ym<=ph; }));
-  t.ventas = u.tot.ventas - u.tot.nc; t.compras = u.tot.costo - u.tot.cnc; t.ub = u.tot.util;
+  t.ventas = u.tot.ventas - u.tot.nc; t.compras = u.tot.costo - u.tot.cnc; t.ub = u.tot.util + t.ncp;
   t.ro = t.ub - t.gastos; t.ai = t.ro - t.fin; t.imp = t.ai>0 ? t.ai*rtCfgImp()/100 : 0; t.un = t.ai - t.imp;
   return {tot:t, real:true, label:'Acumulado '+MESES_ES[parseInt(pd.slice(5),10)-1].slice(0,3)+'–'+MESES_ES[parseInt(ph.slice(5),10)-1].slice(0,3)+' '+rtY+' (datos reales MIDA)'};
 }
@@ -5292,7 +5367,7 @@ function rtSafeRender(id, fn){
   try{ fn(); }catch(e){ console.error('Rentabilidad '+id, e); const b = document.getElementById(id); if(b) b.innerHTML = '<p class="modal-sub" style="color:var(--rust,#d9776a);">No pude mostrar esta sección: '+escapeHtml(String((e && e.message) || e))+'. Mandame este mensaje para corregirlo.</p>'; }
 }
 function renderRentab(){
-  rtSafeRender('rt-sue', renderRentabSue); rtSafeRender('rt-ext', renderRentabExt);
+  rtSafeRender('rt-nc', renderRentabNc); rtSafeRender('rt-sue', renderRentabSue); rtSafeRender('rt-ext', renderRentabExt);
   rtSafeRender('rt-util', function(){ renderRentabUtil(rtYearData(rtFinMap())); }); rtSafeRender('rt-gast', function(){ renderRentabGast(rtYearData(rtFinMap())); });
   const fm = rtFinMap(), editable = canEditKey('comprasEst');
   const ym = rtYm(rtY,rtM), cur = rtCalc(ym, fm), yr = rtYearData(fm), acc = rtAccum(yr), tot = acc.tot;
@@ -5309,6 +5384,7 @@ function renderRentab(){
   document.getElementById('rt-pl').innerHTML = '<tr><th>Concepto</th><th class="mono">'+MESES_ES[rtM]+' '+rtY+'</th><th class="mono">% ventas</th><th class="mono">'+acc.label+'</th><th class="mono">% ventas</th></tr>' +
     L('Ventas netas', cur.ventas, tot.ventas) +
     L('(−) Compras / costo de mercadería'+(cur.comprasManual?' <span class="pill">manual</span>':''), -cur.compras, -tot.compras) +
+    L('(+) Notas de crédito de proveedores (cargadas a mano)', cur.ncp, tot.ncp) +
     L('= Utilidad bruta', cur.ub, tot.ub, {total:true}) +
     L('(−) Gastos operativos (facturas MIDA)', -(cur.gastos-cur.sue), -(tot.gastos-tot.sue)) +
     L('(−) Sueldos e IPS', -cur.sue, -tot.sue) +
@@ -5478,7 +5554,7 @@ function renderRentabUtil(yrRows){
   const t = u.tot, vn = t.ventas - t.nc, cn = t.costo - t.cnc, y = rtSum(yrRows.filter(function(r){ return r.ym>=pd && r.ym<=ph; }));
   const perTxt = MESES_ES[parseInt(pd.slice(5),10)-1]+' '+pd.slice(0,4)+' a '+MESES_ES[parseInt(ph.slice(5),10)-1]+' '+ph.slice(0,4);
   const inpS = 'background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:4px 8px;border-radius:5px;';
-  const ro = t.util - y.gastos, ai = ro - y.fin, imp = ai>0 ? ai*rtCfgImp()/100 : 0, un = ai - imp;
+  const ubr = t.util + y.ncp, ro = ubr - y.gastos, ai = ro - y.fin, imp = ai>0 ? ai*rtCfgImp()/100 : 0, un = ai - imp;
   const L = function(l,v,b){ return '<tr'+(b?' class="total-row"':'')+'><td>'+l+'</td><td class="mono"'+rtNeg(v)+'>'+money(Math.round(v))+'</td><td class="mono">'+rtPct(v,vn)+'</td></tr>'; };
   const sup = u.sup.slice().sort(function(a,b){ return (b.ventas-b.nc)-(a.ventas-a.nc); });
   let rows = '';
@@ -5491,7 +5567,7 @@ function renderRentabUtil(yrRows){
   box.innerHTML = head + '<p class="modal-sub">Archivo: '+escapeHtml(u.archivo||'')+' · cargado el '+fmtDMY(u.cargado)+'. Ventas y costo netos de notas de crédito. Tocá un proveedor para ver sus familias.</p>' +
     '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px;">Período que cubre el reporte: desde <input type="month" value="'+pd+'" onchange="rtUtilPeriod(\'desde\',this.value)" style="'+inpS+'"> hasta <input type="month" value="'+ph+'" onchange="rtUtilPeriod(\'hasta\',this.value)" style="'+inpS+'"> <span class="modal-sub" style="margin:0;">Los gastos y el costo financiero se suman solo de ese período, para que todo sea comparable.</span></div>' +
     '<div class="table-wrap"><table class="data"><tr><th>Concepto ('+perTxt+', datos reales de MIDA)</th><th class="mono">Monto</th><th class="mono">% ventas</th></tr>' +
-    L('Ventas netas (ventas − notas de crédito)', vn) + L('(−) Costo de lo vendido (neto de NC)', -cn) + L('= Utilidad bruta real', t.util, 1) +
+    L('Ventas netas (ventas − notas de crédito)', vn) + L('(−) Costo de lo vendido (neto de NC)', -cn) + (y.ncp ? L('(+) Notas de crédito de proveedores cargadas a mano', y.ncp) : '') + L('= Utilidad bruta real', ubr, 1) +
     L('(−) Gastos operativos del período (facturas + sueldos/IPS cargados)', -y.gastos) + L('= Resultado operativo', ro, 1) + L('(−) Costo financiero (según fuente elegida)', -Math.round(y.fin)) +
     L('= Resultado antes de impuestos', ai, 1) + L('(−) Impuesto a la renta ('+String(rtCfgImp()).replace('.',',')+' %)', -imp) + L('= UTILIDAD NETA DEL PERÍODO', un, 1) + '</table></div>' +
     (y.gastos>0 ? '' : '<p class="modal-sub">Falta cargar los gastos operativos del período en la tabla de arriba: sin ellos la utilidad neta sale más alta de lo real.</p>') +
@@ -5642,6 +5718,31 @@ function renderRentabSue(){
     (ed ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="rts-monto" value="'+escapeHtml(keep)+'" placeholder="Monto mensual (Gs.)" style="background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;width:180px;text-align:right;"><button class="btn-primary btn-small" onclick="rtSueFill()">Cargar en los meses sin dato</button></div>' : '');
 }
 
+/* ---------- notas de crédito de proveedores cargadas a mano (ej. Nestlé) ---------- */
+function rtNcList(){ return ((comprasEst._rent||{})._nc) || []; }
+function rtNcAdd(){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  const ym = document.getElementById('rtn-mes').value, pr = document.getElementById('rtn-prov').value.trim(), con = document.getElementById('rtn-con').value.trim(), m = mNum(document.getElementById('rtn-monto').value);
+  if(!/^\d{4}-\d{2}$/.test(ym)){ appAlert('Elegí el mes de la nota de crédito.'); return; } if(!(m>0)){ appAlert('Poné el monto de la nota de crédito (sin IVA).'); return; }
+  const s = rtStore(); s._nc = s._nc || []; s._nc.push({id:'n'+Date.now().toString(36)+Math.floor(Math.random()*1000), ym:ym, prov:pr, con:con, monto:m});
+  document.getElementById('rtn-con').value = ''; document.getElementById('rtn-monto').value = '';
+  persistCompras(); renderRentab();
+}
+function rtNcDel(id){
+  if(!canEditKey('comprasEst')) return denyEdit();
+  appConfirm('¿Borrar esta nota de crédito?', function(){ const s = rtStore(); s._nc = (s._nc||[]).filter(function(x){ return x.id!==id; }); persistCompras(); renderRentab(); });
+}
+function renderRentabNc(){
+  const box = document.getElementById('rt-nc'); if(!box) return;
+  const ed = canEditKey('comprasEst'), yr = String(rtY), list = rtNcList().filter(function(x){ return x.ym.slice(0,4)===yr; }).sort(function(a,b){ return a.ym.localeCompare(b.ym); });
+  const g = function(id,d){ const e = document.getElementById(id); return e ? e.value : d; };
+  const inpS = 'background:var(--ink-800);border:1px solid var(--ink-700);color:var(--paper);padding:5px 8px;border-radius:5px;';
+  box.innerHTML = '<h3 style="margin:22px 0 6px;">Notas de crédito de proveedores (no cargadas en MIDA)</h3>' +
+    '<p class="modal-sub">Para notas de crédito que recibís del proveedor (por ejemplo Nestlé: descuentos, bonificaciones, devoluciones) y que todavía no están en el sistema. Bajan el costo de lo vendido y suben la utilidad bruta. Cargá el monto <b>sin IVA</b> en el mes de la nota.</p>' +
+    (ed ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;"><input type="month" id="rtn-mes" value="'+(g('rtn-mes','')||rtYm(rtY,rtM))+'" style="'+inpS+'"><input type="text" id="rtn-prov" value="'+escapeHtml(g('rtn-prov','Nestlé'))+'" placeholder="Proveedor" style="'+inpS+'width:150px;"><input type="text" id="rtn-con" value="'+escapeHtml(g('rtn-con',''))+'" placeholder="Detalle (N° de NC, motivo)" style="'+inpS+'min-width:220px;"><input type="text" inputmode="numeric" data-miles="1" autocomplete="off" id="rtn-monto" value="'+escapeHtml(g('rtn-monto',''))+'" placeholder="Monto sin IVA (Gs.)" style="'+inpS+'width:170px;text-align:right;"><button class="btn-primary btn-small" onclick="rtNcAdd()">+ Agregar</button></div>' : '') +
+    (list.length ? '<div class="table-wrap"><table class="data"><tr><th>Mes</th><th>Proveedor</th><th>Detalle</th><th class="mono">Monto sin IVA</th><th></th></tr>' + list.map(function(x){ return '<tr><td>'+MESES_ES[parseInt(x.ym.slice(5),10)-1]+' '+x.ym.slice(0,4)+'</td><td>'+escapeHtml(x.prov||'—')+'</td><td>'+escapeHtml(x.con||'—')+'</td><td class="mono">'+money(x.monto)+'</td><td>'+(ed?'<button class="btn-ghost btn-small" onclick="rtNcDel(\''+x.id+'\')">✕</button>':'')+'</td></tr>'; }).join('') + '<tr class="total-row"><td>Total '+rtY+'</td><td></td><td></td><td class="mono">'+money(list.reduce(function(s,x){ return s+x.monto; },0))+'</td><td></td></tr></table></div>' : '<p class="modal-sub">No cargaste notas de crédito en '+rtY+'.</p>');
+}
+
 /* ---------- necesidad del mes (sin préstamos) ---------- */
 function flujoMonthData(){
   const sel = new Date(flujoSelectedDate+'T00:00:00');
@@ -5649,15 +5750,16 @@ function flujoMonthData(){
   const lastDay = new Date(y, m+1, 0).getDate();
   const iso = function(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   const byDay = {}; obligacionesByDay().forEach(function(d){ byDay[d.fecha]=d; });
-  const weeks = []; let cur = null, total = 0;
+  const weeks = []; let cur = null, total = 0, totalPos = 0;
   for(let n=1;n<=lastDay;n++){
     const d = new Date(y, m, n);
     const dd = byDay[iso(d)];
     const monto = dd ? dd.cheques+dd.chequesGrupo+dd.otros : 0;
-    if(!cur || (d.getDay()===1)){ cur = {desde:iso(d), hasta:iso(d), monto:0}; weeks.push(cur); }
+    if(!cur || (d.getDay()===1)){ cur = {desde:iso(d), hasta:iso(d), monto:0, pos:0}; weeks.push(cur); }
+    const pos = dd ? dd.posibles : 0; cur.pos += pos; totalPos += pos;
     cur.hasta = iso(d); cur.monto += monto; total += monto;
   }
-  return {weeks:weeks, total:total, y:y, m:m, first:iso(new Date(y,m,1))};
+  return {weeks:weeks, total:total, totalPos:totalPos, y:y, m:m, first:iso(new Date(y,m,1))};
 }
 const MESES_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 function shiftFlujoMonth(delta){
@@ -5669,20 +5771,20 @@ function renderFlujoMonth(){
   const w = flujoMonthData();
   document.getElementById('flujo-month-label').textContent = MESES_ES[w.m]+' '+w.y;
   document.getElementById('flujo-month-table').innerHTML =
-    '<tr><th>Semana</th><th class="mono">Período</th><th class="mono">Total a pagar</th></tr>' +
+    '<tr><th>Semana</th><th class="mono">Período</th><th class="mono">Total a pagar</th>'+(simOn()?'<th class="mono">Incluye posibles</th>':'')+'</tr>' +
     w.weeks.map(function(r,i){
       return '<tr style="cursor:pointer;" onclick="setFlujoDate(\''+r.desde+'\')">' +
         '<td>Semana '+(i+1)+'</td>' +
         '<td class="mono">'+formatDate(r.desde).slice(0,5)+' al '+formatDate(r.hasta).slice(0,5)+'</td>' +
-        '<td class="mono">'+(r.monto?money(r.monto):'—')+'</td></tr>';
+        '<td class="mono">'+(r.monto?money(r.monto):'—')+'</td>'+(simOn()?'<td class="mono" style="color:var(--amber);">'+(r.pos?money(r.pos):'—')+'</td>':'')+'</tr>';
     }).join('') +
-    '<tr class="total-row"><td colspan="2">Necesidad del mes ('+MESES_ES[w.m]+')</td><td class="mono">'+money(w.total)+'</td></tr>';
+    '<tr class="total-row"><td colspan="2">Necesidad del mes ('+MESES_ES[w.m]+')</td><td class="mono">'+money(w.total)+'</td>'+(simOn()?'<td class="mono" style="color:var(--amber);">'+money(w.totalPos)+'</td>':'')+'</tr>';
 }
 function copyFlujoMonth(){
   const w = flujoMonthData();
   const t = 'Necesidad de '+MESES_ES[w.m]+' '+w.y+' (sin préstamos)\n' +
     w.weeks.map(function(r,i){ return 'Semana '+(i+1)+' ('+formatDate(r.desde).slice(0,5)+' al '+formatDate(r.hasta).slice(0,5)+'): '+money(r.monto); }).join('\n') +
-    '\nTOTAL MES: '+money(w.total);
+    '\nTOTAL MES: '+money(w.total)+(simOn()?'  (SIMULACIÓN: incluye posibles cheques por '+money(w.totalPos)+')':'');
   const done = function(){ alert('Resumen copiado. Ya podés pegarlo en WhatsApp o en un correo.'); };
   if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done, function(){ prompt('Copiá el resumen:', t); }); }
   else prompt('Copiá el resumen:', t);
@@ -5691,7 +5793,7 @@ function copyFlujoWeek(){
   const w = flujoWeekData();
   const t = 'Pagos de la semana '+formatDate(w.desde)+' al '+formatDate(w.hasta)+' (sin préstamos)\n' +
     w.rows.map(function(r){ return r.nombre+' '+formatDate(r.iso).slice(0,5)+': '+money(r.monto); }).join('\n') +
-    '\nTOTAL SEMANA: '+money(w.total);
+    '\nTOTAL SEMANA: '+money(w.total)+(simOn()?'  (SIMULACIÓN: incluye posibles cheques por '+money(w.totalPos)+')':'');
   const done = function(){ alert('Resumen copiado. Ya podés pegarlo en WhatsApp o en un correo.'); };
   if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done, function(){ prompt('Copiá el resumen:', t); }); }
   else prompt('Copiá el resumen:', t);
@@ -5701,6 +5803,7 @@ function renderFlujoTab(){
   const dayTotalsMap = {};
   days.forEach(function(d){ dayTotalsMap[d.fecha] = d; });
 
+  renderFlujoSim();
   renderVencidosNoPagados();
   renderCalendar(dayTotalsMap);
   renderFlujoWeek();
@@ -5718,6 +5821,7 @@ function renderFlujoTab(){
     '<div class="stat"><div class="stat-label">Cheques a proveedores</div><div class="stat-value">'+money(day?day.cheques:0)+'</div></div>' +
     '<div class="stat"><div class="stat-label">Cheques a empresas del grupo</div><div class="stat-value">'+money(day?day.chequesGrupo:0)+'</div></div>' +
     '<div class="stat"><div class="stat-label">Otros pagos</div><div class="stat-value">'+money(day?day.otros:0)+'</div></div>' +
+    (simOn() ? '<div class="stat"><div class="stat-label">Posibles cheques del día (simulación)</div><div class="stat-value" style="color:var(--amber);">'+money(day?day.posibles:0)+'</div><div class="stat-sub">Ya incluidos en el total · sin posibles: '+money(day?day.total-day.posibles:0)+'</div></div>' : '') +
     (day && day.canjes>0 ? '<div class="stat"><div class="stat-label">De los cuales, en canje</div><div class="stat-value" style="color:var(--amber);">'+money(day.canjes)+'</div><div class="stat-sub">Ya incluidos en el total · lo que transfiere el proveedor cubre este cheque</div></div>' : '');
 
   const dayTable = document.getElementById('flujo-day-table');
@@ -5728,13 +5832,13 @@ function renderFlujoTab(){
     dayTable.innerHTML = '<tr><th>Fuente</th><th>Entidad</th><th>Detalle</th><th class="mono">Vencimiento original</th><th class="mono">Monto</th><th style="text-align:right;">Acciones</th></tr>' +
       items.map(function(it){
         const movido = it.fechaEfectiva!==it.fecha;
-        return '<tr>' +
-          '<td>'+escapeHtml(it.fuenteLabel)+(it.canje?' <span class="badge badge-warn">Canje</span>':'')+(it.fijo?' <span class="badge">📌 Fijo</span>':'')+'</td>' +
+        return '<tr'+(it.sim?' style="color:var(--amber);font-style:italic;"':'')+'>' +
+          '<td>'+escapeHtml(it.fuenteLabel)+(it.sim?' <span class="badge badge-warn">Simulación</span>':'')+(it.canje?' <span class="badge badge-warn">Canje</span>':'')+(it.fijo?' <span class="badge">📌 Fijo</span>':'')+'</td>' +
           '<td>'+escapeHtml(it.entidad)+'</td>' +
           '<td>'+escapeHtml(it.detalle)+'</td>' +
           '<td class="mono">'+(movido ? formatDate(it.fecha)+' →' : '—')+'</td>' +
           '<td class="mono">'+money(it.monto)+'</td>' +
-          '<td style="text-align:right;white-space:nowrap;">'+(it.pagoId?'<button class="icon-btn" data-mut title="Editar fecha, monto o datos del cheque" onclick="editPago(\''+it.pagoId+'\')">✎</button> <button class="icon-btn danger" data-mut data-del title="Eliminar" onclick="deletePago(\''+it.pagoId+'\')">✕</button> ':'')+'<button class="icon-btn" title="Marcar pagado" onclick="markObligacionPaid(\''+(it.loanId||'')+'\',\''+(it.cuotaId||'')+'\',\''+(it.pagoId||'')+'\')">✓</button></td>' +
+          '<td style="text-align:right;white-space:nowrap;">'+(it.sim?'<span class="modal-sub" style="margin:0;">no es un pago real</span>':(it.pagoId?'<button class="icon-btn" data-mut title="Editar fecha, monto o datos del cheque" onclick="editPago(\''+it.pagoId+'\')">✎</button> <button class="icon-btn danger" data-mut data-del title="Eliminar" onclick="deletePago(\''+it.pagoId+'\')">✕</button> ':'')+'<button class="icon-btn" title="Marcar pagado" onclick="markObligacionPaid(\''+(it.loanId||'')+'\',\''+(it.cuotaId||'')+'\',\''+(it.pagoId||'')+'\')">✓</button>')+'</td>' +
         '</tr>';
       }).join('') +
       '<tr class="total-row"><td colspan="4">Total del día'+(day.canjes>0?' (incluye canjes)':'')+'</td><td class="mono">'+money(day.total)+'</td><td></td></tr>';
@@ -5858,7 +5962,7 @@ function planAssign(row, modo, load){
 function planCompute(){
   const modo = document.getElementById('pl-modo').value;
   const load = {};
-  obligacionesByDay().forEach(function(x){ load[x.fecha] = x.total; });
+  obligacionesByDay(true).forEach(function(x){ load[x.fecha] = x.total; });
   const act = planRows.filter(function(r){ return r.inc && r.lim; }).sort(function(a,b){ return a.lim.localeCompare(b.lim); });
   act.forEach(function(r){ r.asig = planAssign(r, modo, load); });
   planRows.forEach(function(r){ if(!(r.inc && r.lim)) r.asig = null; });
